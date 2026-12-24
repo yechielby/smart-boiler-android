@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="il.boiler.demo" android:versionCode="27" android:versionName="0.27">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <application android:label="הדוד שלי" android:icon="@drawable/boiler_icon" android:theme="@android:style/Theme.Material.Light.NoActionBar" android:supportsRtl="true" android:allowBackup="false" android:fullBackupContent="@xml/backup_rules_legacy" android:dataExtractionRules="@xml/backup_rules" android:usesCleartextTraffic="false">
+    <activity android:name=".MainActivity" android:exported="true">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+  </application>
+</manifest>

@@ -1,0 +1,27 @@
+# Build outputs and local tooling
+/build/
+**/target/
+.gradle/
+.idea/
+local.properties
+*.apk
+*.idsig
+*.log
+
+# Signing and local configuration
+*.p12
+*.jks
+*.keystore
+*.pem
+*.key
+*.pass
+.env
+.env.*
+/keystore.properties
+/secrets.properties
+
+# Downloaded QA dependencies
+/qa/aar/
+
+# Local device binding (keep outside the checkout)
+control-device.id
