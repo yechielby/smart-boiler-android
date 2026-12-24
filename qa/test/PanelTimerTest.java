@@ -59,7 +59,7 @@ public class PanelTimerTest {
     }
     private static final class Mock implements TuyaClient.Exchange {
         final List<String> writes=new ArrayList<>();final Map<String,JSONObject> table=new LinkedHashMap<>();
-        boolean legacyFails,legacyStart,changeOtherOnMutation,relayOn,deleteNoOp,deleteAll,legacyFailsAfterOff,rejectOn,loseOnReceipt,normalizeOff,mirrorOff,separateOff,legacySameIdOn;int next=400;
+        boolean legacyFails,legacyStart,changeOtherOnMutation,relayOn,deleteNoOp,deleteAll,legacyFailsAfterOff,rejectOn,loseOnReceipt,normalizeOff,mirrorOff,separateOff,legacySameIdOn,editNoOp;int next=400;
         public JSONObject request(java.net.URL url,Map<String,String> h,String method,String body)throws Exception{
             assertEquals(TuyaClient.HOST,url.getHost());
             assertEquals(TuyaClient.sign(TuyaClientTest.secret(),"FakeClient1",h.get("access_token"),h.get("t"),h.get("nonce"),url.getFile(),method,body),h.get("sign"));
@@ -115,7 +115,7 @@ public class PanelTimerTest {
             }
             String prefix=PANEL+"/groups/";assertTrue(path.startsWith(prefix));String id=path.substring(prefix.length());
             assertTrue(table.containsKey(id));writes.add("edit "+id);int child=table.get(id).getInt("timer_id");
-            table.put(id,fromBody(json,table.get(id).getInt("status"),child+1000));return ok(true);
+            if(!editNoOp)table.put(id,fromBody(json,table.get(id).getInt("status"),child+1000));return ok(true);
         }
         private JSONObject fromBody(JSONObject p,int status,int id)throws Exception{
             assertEquals(CAT,p.getString("category"));assertEquals("Asia/Jerusalem",p.getString("timezone_id"));assertFalse(p.has("timer_id"));
@@ -139,6 +139,48 @@ public class PanelTimerTest {
         assertEquals(Collections.singletonList("status g-401 0"),m.writes);assertTrue(TimerEditor.find(disabled,"g-400").enabled);assertFalse(TimerEditor.find(disabled,"g-401").enabled);
         m.writes.clear();ScheduleBook result=TimerEditor.apply(s,TimerEditor.Change.DELETE,TimerEditor.find(disabled,"g-401"),null,clock,4);
         assertEquals(Collections.singletonList("delete g-401"),m.writes);assertNull(TimerEditor.find(result,"g-401"));assertTrue(TimerEditor.find(result,"g-400").enabled);
+    }
+    @Test public void editsStandaloneOffByGroupAndFreshSessionReadsTheNewTime()throws Exception{
+        Mock m=new Mock();Clock clock=Clock.systemUTC();TuyaClient.Session s=m.session();
+        ScheduleBook before=TimerEditor.apply(s,TimerEditor.Change.SAVE,null,plan(null,"14:00"),clock,4);
+        ScheduleBook.Rule selected=TimerEditor.find(before,"g-400");assertTrue(selected.enabled);m.writes.clear();
+        ScheduleBook saved=TimerEditor.apply(s,TimerEditor.Change.SAVE,selected,plan(null,"14:30"),clock,4);
+        ScheduleBook.Rule reloaded=TimerEditor.find(m.session().schedules(),selected.id);
+        assertEquals(Collections.singletonList("edit g-400"),m.writes);assertEquals(time("14:30"),reloaded.clock);
+        assertTrue(reloaded.enabled);assertFalse(reloaded.appPush);assertEquals(selected.name,reloaded.name);
+        assertEquals(reloaded.clock,TimerEditor.find(saved,selected.id).clock);
+    }
+    @Test public void pairWithPushOnEitherMemberOrUnknownFlagWritesNothing()throws Exception{
+        for(String target:new String[]{"g-400","g-401","unknown"}){
+            Mock m=new Mock();Clock clock=Clock.systemUTC();TuyaClient.Session s=m.session();
+            TimerEditor.apply(s,TimerEditor.Change.SAVE,null,plan("14:00","15:00"),clock,4);m.writes.clear();
+            if("unknown".equals(target))m.table.get("g-400").remove("is_app_push");else m.table.get(target).put("is_app_push",true);
+            ScheduleBook.Rule selected=TimerEditor.find(s.schedules(),"g-401");
+            try{TimerEditor.apply(s,TimerEditor.Change.SAVE,selected,plan("14:00","15:30"),clock,4);fail("Edit should be blocked");}
+            catch(TimerEditor.Blocked e){assertTrue(e.getMessage(),e.getMessage().contains("Smart Life"));}
+            assertTrue(m.writes.isEmpty());assertEquals("15:00",m.table.get("g-400").getString("time"));
+            assertEquals(1,m.table.get("g-401").getInt("status"));
+        }
+    }
+    @Test public void standaloneStartOrDisabledOffDoesNotGetRewrittenOrEnabled()throws Exception{
+        Mock m=new Mock();Clock clock=Clock.systemUTC();TuyaClient.Session s=m.session();
+        m.table.put("isolated-off",row(SHARED+"-OFF","00000000","1000000","15:00",false,0,90001,false));
+        m.table.put("isolated-on",row("","00000000","1000000","13:00",true,1,90002,false));
+        ScheduleBook book=s.schedules();
+        for(String id:new String[]{"isolated-off","isolated-on"}){
+            try{TimerEditor.apply(s,TimerEditor.Change.SAVE,TimerEditor.find(book,id),plan(null,"14:30"),clock,4);fail("Edit should be blocked");}
+            catch(TimerEditor.Blocked e){assertTrue(e.getMessage(),e.getMessage().contains("Smart Life"));}
+        }
+        assertTrue(m.writes.isEmpty());assertEquals(0,m.table.get("isolated-off").getInt("status"));
+        assertEquals("13:00",m.table.get("isolated-on").getString("time"));
+    }
+    @Test public void unconfirmedOffEditIsNotReportedAsSavedOrRetried()throws Exception{
+        Mock m=new Mock();Clock clock=Clock.systemUTC();TuyaClient.Session s=m.session();
+        ScheduleBook a=TimerEditor.apply(s,TimerEditor.Change.SAVE,null,plan(null,"14:00"),clock,4);m.writes.clear();m.editNoOp=true;
+        try{TimerEditor.apply(s,TimerEditor.Change.SAVE,TimerEditor.find(a,"g-400"),plan(null,"14:30"),clock,4);fail("Readback must verify actual time");}
+        catch(IOException expected){assertEquals("Timer not confirmed",expected.getMessage());}
+        assertEquals(Collections.singletonList("edit g-400"),m.writes);
+        assertEquals(time("14:00"),TimerEditor.find(m.session().schedules(),"g-400").clock);
     }
     @Test public void legacyStartsOrUnreadableLegacyBlockOnButNotNewOffOnly()throws Exception {
         for(int mode=0;mode<2;mode++){

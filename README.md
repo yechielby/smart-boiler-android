@@ -1,4 +1,4 @@
-# הדוד שלי · 0.27
+# הדוד שלי · 0.28
 
 [מדריך מהיר בעברית](GUIDE.he.md)
 
@@ -16,6 +16,8 @@
 
 ## תזמונים לפי ימים ושעות
 
+ב־0.28 הרשימה מציגה שעה, פעולה, ימים ומצב. לחצו על השורה לפרטים ולעריכה, כשהיא זמינה. רק זוג שהאפליקציה מזהה לפי הסימון המשותף והימים והשעות שלו מתאימים מוצג יחד. תזמונים עצמאיים לא מתחברים לפי סמיכות שעות. אם יש תזמון שדורש בדיקה מופיעה הערה קצרה; לחצו עליה לפרטים.
+
 ב־0.22, כיבוי שמופיע בשני הממשקים עם אותו מזהה ופרטים תואמים נספר פעם אחת. אף הדלקה ישנה לא מקבלת פטור מהבדיקה. להשלמת כיבוי פעיל ובודד שנוצר באפליקציה בחרו ״הוספת הדלקה לכיבוי זה״, הגדירו שעת הדלקה ואשרו. שעת הכיבוי והימים נשארים ללא שינוי. אם השמירה לא אומתה, בדקו את שתי הרשימות לפני ניסיון נוסף. תוקן גם סדר הפרמטרים בבקשת היומן שגרם לשגיאה 1004.
 
 1. כבו את ״מצב הדגמה״, ואז פתחו ״תזמונים״ במסך הבית ← ״תזמון חדש״.
@@ -25,7 +27,7 @@
 
 **מה השתנה ב־0.20:** האפליקציה קוראת וכותבת ברשימת התזמונים המשותפת עם Smart Life, תחת המתג. תזמוני Device Timer שנשמרו מגרסאות קודמות נשארים בענן ואינם מועתקים או משתנים. הם מוצגים בנפרד לקריאה בלבד. אם יש הדלקה ישנה פעילה, או שאי אפשר לוודא מה נשאר ברשימה הישנה, האפליקציה חוסמת שמירה או הפעלה של הדלקה חדשה. השביתו רק הדלקות ישנות שכוונתכם להחליף דרך Device Timer ב־Tuya, השאירו כיבויים שעדיין דרושים, ורעננו לפני יצירת התזמון החלופי. התקנה או מצב הדגמה אינם משביתים תזמונים קיימים.
 
-אפשר לערוך תזמונים נתמכים ולהפעיל או להשבית קבוצות מתאימות. העריכה מציגה את הזמנים לפני ואחרי. שינוי שעת כיבוי בלבד לא משכתב את שעת ההדלקה, אך ייתכן שהאפליקציה תשבית זמנית את ההדלקה, תוודא את הכיבוי החדש ורק אז תחזיר את ההדלקה. ״השבתת הדלקה בלבד״ משאירה את הכיבוי. גרסה 0.21 מוסיפה מחיקה מפורשת של תזמון יחיד. מחיקת הדלקה של זוג משאירה את הכיבוי. כיבוי עצמאי ניתן למחיקה רק כשלא זוהתה הדלקה שעלולה להזדקק לו וכאשר התקבל דיווח שהמתג כבוי והטיימר באפס. לאחר המחיקה האפליקציה מוודאת שהקבוצה הנבחרת נעלמה ושיתר הקבוצות לא השתנו. אין מחיקה אוטומטית במסגרת עריכה. ערכו ב־Smart Life קבוצות עם מספר שורות או תזמון עם התראות. אחרי שינוי חלקי או לא ברור, בדקו את שתי הרשימות לפני ניסיון נוסף. אם משנים מסוג שבועי לחד־פעמי או להפך, השביתו את ההדלקה הישנה לפני יצירת תזמון חדש.
+אפשר לערוך תזמונים נתמכים ולהפעיל או להשבית קבוצות מתאימות. העריכה מציגה את הזמנים לפני ואחרי. שינוי שעת כיבוי בלבד לא משכתב את שעת ההדלקה, אך ייתכן שהאפליקציה תשבית זמנית את ההדלקה, תוודא את הכיבוי החדש ורק אז תחזיר את ההדלקה. ״השבתת הדלקה בלבד״ משאירה את הכיבוי. גרסה 0.21 מוסיפה מחיקה מפורשת של תזמון יחיד. מחיקת הדלקה של זוג משאירה את הכיבוי. כיבוי עצמאי ניתן למחיקה רק כשלא זוהתה הדלקה שעלולה להזדקק לו וכאשר התקבל דיווח שהמתג כבוי והטיימר באפס. לאחר המחיקה האפליקציה מוודאת שהקבוצה הנבחרת נעלמה ושיתר הקבוצות לא השתנו. אין מחיקה אוטומטית במסגרת עריכה. ערכו ב־Smart Life הדלקה עצמאית, קבוצות עם מספר שורות, תזמון עם התראות או עריכה שהאפליקציה לא יכולה לשמור בבטחה. אחרי שינוי חלקי או לא ברור, בדקו את שתי הרשימות לפני ניסיון נוסף. אם משנים מסוג שבועי לחד־פעמי או להפך, השביתו את ההדלקה הישנה לפני יצירת תזמון חדש.
 
 **Tuya שולחת את ההדלקה ואת הכיבוי בנפרד.** אם ההדלקה תצליח והכיבוי לא יגיע, הדוד עלול להישאר דולק. האפליקציה לא מוסיפה כיבוי גיבוי עצמאי. במקרה תקלה כבו במתג הפיזי ובדקו שאין תזמון נוסף שעלול להדליק שוב. אפשר לנסות גם דרך Smart Life אם המתג מחובר, אבל זו אינה הגנה מפני תקלה ברשת. תזמוני ענן לא דורשים שהטלפון יישאר פתוח; אין הבטחה שהם ירוצו כשהמתג עצמו לא מחובר.
 
@@ -33,7 +35,7 @@
 
 ## התקנה ובדיקה ראשונה
 
-- **אם מותקנת גרסה 0.17 עד 0.26, התקינו את גרסה 0.27 שנחתמה באותו מפתח מעליה, בלי להסיר דבר.** החתימה זהה וההגדרות ופרטי החיבור נשארים. אם מותקנת גרסה ישנה יותר עם חתימה אחרת, ודאו שיש לכם גישה ל־Access ID, ל־Access Secret ול־Device ID לפני הסרתה. הסרה מוחקת פרטים מקומיים, אבל לא תזמונים שכבר נשמרו ב־Tuya. אל תשלחו את ה־Access Secret בהודעה.
+- **אם מותקנת גרסה 0.17 עד 0.27, התקינו את גרסה 0.28 שנחתמה באותו מפתח מעליה, בלי להסיר דבר.** החתימה זהה וההגדרות ופרטי החיבור נשארים. אם מותקנת גרסה ישנה יותר עם חתימה אחרת, ודאו שיש לכם גישה ל־Access ID, ל־Access Secret ול־Device ID לפני הסרתה. הסרה מוחקת פרטים מקומיים, אבל לא תזמונים שכבר נשמרו ב־Tuya. אל תשלחו את ה־Access Secret בהודעה.
 - בהתקנה חדשה האפליקציה נפתחת במצב הדגמה. אחרי הזנת הפרטים כבו את ההדגמה, רעננו את מצב המתג והשוו אותו למתג הפיזי. פתחו גם את רשימת התזמונים ובדקו שאין פקודות לא צפויות.
 - נסו תחילה **כיבוי חד־פעמי בלבד**, לפחות 10 דקות מראש, וודאו שהוא מופיע בשתי האפליקציות. בדקו תחילה השבתה, עריכה והפעלה מחדש של תזמון כיבוי בלבד מול הרשימה ב־Smart Life. לאחר מכן, בדקו זוג חד־פעמי עם לפחות 5 דקות בין הדלקה לכיבוי. הישארו ליד המתג הפיזי בשני המועדים. ודאו שהוא אכן נכבה, ואז השוו ליומן. אם הכיבוי לא התרחש, כבו במתג הפיזי ואל תסתמכו על תזמון חוזר. אל תבדקו בכוונה תקלת אינטרנט על דוד מחובר.
 
@@ -54,7 +56,7 @@
 
 ## English reference
 
-**Install.** A v0.27 APK signed with the same certificate as v0.17 through v0.26 can update those versions in place. Keep the old app installed to retain credentials and settings. This source repository does not distribute an APK. If installing over a version earlier than v0.17 and Android reports a signature mismatch, make sure you can retrieve the Access ID, Access Secret and Device ID before uninstalling the older version. Uninstalling removes local data, not Tuya server schedules. Never send the secret in chat.
+**Install.** A v0.28 APK signed with the same certificate as v0.17 through v0.27 can update those versions in place. Keep the old app installed to retain credentials and settings. This source repository does not distribute an APK. If installing over a version earlier than v0.17 and Android reports a signature mismatch, make sure you can retrieve the Access ID, Access Secret and Device ID before uninstalling the older version. Uninstalling removes local data, not Tuya server schedules. Never send the secret in chat.
 
 **Home.** The gear at the upper left opens Settings. Schedules is below the controls on Home. In the compact layout, Start or the active countdown adjustments and Turn off now sit above the dial. Short screens and large text may still need scrolling for presets or Schedules. A brief cooldown notice leaves the controls in place. When the switch is reported ON or its state is unknown, tap the visible shutdown warning for details. Refresh is labeled next to the status. A stale report leaves the state unknown; the last report and refresh times stay distinct.
 
@@ -62,9 +64,9 @@
 
 **Display name and icon.** Settings → Device type offers six presets and Other. Other has a custom name and twenty icons. These choices are cosmetic only and do not add device compatibility or change commands.
 
-**Schedules.** Home → Schedules → New schedule. Pick weekly days or a one-off date in Israel time. An ON needs a verified OFF later the same day, with at least four minutes between them or the longer configured cooldown. OFF-only is available. Allow at least five minutes' lead time. v0.20 uses the device's shared Smart Life timing list. The previous Device Timer list is separate and read-only. Existing old timers are not copied or changed. Old active or uncertain ON entries block new or re-enabled starts. In Tuya Device Timer, disable only the old starts you intend to replace and preserve any OFF still needed; then refresh.
+**Schedules.** Home → Schedules → New schedule. The list shows time, action, days and status; tap a row for details and Edit where available. The app groups only a recognized pair with a shared tag and compatible days and times, not independent timers that happen to line up. Pick weekly days or a one-off date in Israel time. An ON needs a verified OFF later the same day, with at least four minutes between them or the longer configured cooldown. OFF-only is available. Allow at least five minutes' lead time. v0.20 uses the device's shared Smart Life timing list. The previous Device Timer list is separate and read-only. Existing old timers are not copied or changed. Old active or uncertain ON entries block new or re-enabled starts. In Tuya Device Timer, disable only the old starts you intend to replace and preserve any OFF still needed; then refresh.
 
-**Change or disable a timer.** Edit shows before and after. Changing only OFF does not rewrite ON time, but the app may pause the start before changing the OFF and re-enable it after verifying the OFF. Disabling a pair leaves its OFF enabled. Groups with multiple entries and time edits for reminders should be managed in Smart Life. v0.21 adds explicit, confirmed deletion of one eligible group at a time. Deleting a paired start leaves its OFF. Deleting a standalone OFF requires a valid OFF/zero-countdown report and no unresolved dependent starts. The app verifies that the selected group disappeared and that other groups are unchanged. Edits never silently delete an old group. Deletion uses the documented classic category/group route and was mock-tested only. If a save or edit is unclear, refresh both lists before retrying.
+**Change or disable a timer.** Edit shows before and after. Changing only OFF does not rewrite ON time, but the app may pause the start before changing the OFF and re-enable it after verifying the OFF. Disabling a pair leaves its OFF enabled. Use Smart Life for standalone starts, groups with multiple entries, reminders, or other edits the app cannot safely save. v0.21 adds explicit, confirmed deletion of one eligible group at a time. Deleting a paired start leaves its OFF. Deleting a standalone OFF requires a valid OFF/zero-countdown report and no unresolved dependent starts. The app verifies that the selected group disappeared and that other groups are unchanged. Edits never silently delete an old group. Deletion uses the documented classic category/group route and was mock-tested only. If a save or edit is unclear, refresh both lists before retrying.
 
 **First use.** Compare the reported state to the physical switch. Start with OFF-only at least ten minutes ahead. Check it in both apps, then check the physical result. Use only an OFF timer for your first disable, edit and re-enable checks against Smart Life. Only then consider a short one-off pair while next to the physical switch for both events. If OFF is missed, use the physical switch and do not rely on recurring schedules. The tests in this repository use simulated devices and mocked Tuya responses. Timing events (type 10), relay reports (type 7) and physical operation are separate evidence.
 

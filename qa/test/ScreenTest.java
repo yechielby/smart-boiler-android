@@ -38,6 +38,7 @@ public class ScreenTest {
         return null;
     }
     private View named(String text){View v=described(root(),text);assertNotNull(text,v);return v;}
+    private void expandSchedule(String hhmm){View time=match("\u2066"+hhmm+"\u2069");assertTrue(((View)time.getParent()).performClick());}
     private void tap(String text){assertTrue(match(text).performClick());}
     private void absent(String text){assertNull(text,find(root(),text));}
     private void at(long sec){Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(sec));}
@@ -50,7 +51,7 @@ public class ScreenTest {
     }
     private void capture(String name,int width,int h,int badge)throws Exception{
         View v=root();v.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,width,h);
-        File output=screenshotOutput("boiler-v027-"+name+".png");if(output==null)return;
+        File output=screenshotOutput("boiler-v028-"+name+".png");if(output==null)return;
         Bitmap b=Bitmap.createBitmap(width,h+badge,Bitmap.Config.ARGB_8888);Canvas canvas=new Canvas(b);
         if(badge>0){Paint mark=new Paint(Paint.ANTI_ALIAS_FLAG);mark.setColor(0xffffeac1);canvas.drawRect(0,0,width,badge,mark);
             TextView banner=new TextView(a);banner.setText("תצוגת בדיקה · לא נשלחה בקשה לשרת");banner.setTextSize(15/Math.max(1f,a.getResources().getConfiguration().fontScale));banner.setTextColor(0xff664020);banner.setGravity(Gravity.CENTER);banner.setTextDirection(View.TEXT_DIRECTION_RTL);
@@ -118,7 +119,7 @@ public class ScreenTest {
         start(true);capture("home-small-large-text",640,1220,0);
         fullyVisible(match("כבה עכשיו"));fullyVisible(match("רענן"));
         ((ScrollView)field("pageScroll").get(a)).fullScroll(View.FOCUS_DOWN);at(0);fullyVisible(match("תזמונים"));
-        tap("תזמונים");match("תזמונים לפי ימים ושעות");absent("תזמונים");
+        tap("תזמונים");match("תזמונים");match("תזמון חדש");
         a.onBackPressed();match("תזמונים");tap("תזמונים");tap("חזרה למצב המתג");match("תזמונים");
         assertTrue(named("הגדרות").performClick());match("סוג המכשיר");match("המתנה בין הדלקה לכיבוי");match("מצב הדגמה");match("הגדרות חיבור");match("בדיקת החיבור");absent("תזמונים");absent("תזמונים לפי ימים ושעות");
         capture("settings-small-large-text",640,1220,0);
@@ -335,9 +336,9 @@ public class ScreenTest {
         field("switchLog").set(a,new ScheduleBook.Log(java.util.Arrays.asList(new ScheduleBook.Entry(stamp,7,false)),false));
         field("timingLog").set(a,new ScheduleBook.Log(java.util.Arrays.asList(new ScheduleBook.Entry(stamp,10,null)),false));
         field("logsFetched").setLong(a,SystemClock.elapsedRealtime());
-        tap("תזמונים");match("הדלקה · בדיקת תצוגה");
+        tap("תזמונים");expandSchedule("07:00");tap("בדיקת תזמונים");
         match("נמצאה הדלקה בלי כיבוי פעיל מזוהה ב־24 השעות שאחריה.");capture("schedule-list-synthetic",720);
-        tap("יומן ביצוע ודיווחי מתג");match("אירועי תזמון");match("דיווחי המתג");match("\u206615.01.2030 12:00\u2069 · דווח שהמתג כבוי");
+        tap("רענון, יומן ופרטים נוספים");tap("יומן ביצוע ודיווחי מתג");match("אירועי תזמון");match("דיווחי המתג");match("\u206615.01.2030 12:00\u2069 · דווח שהמתג כבוי");
         match("\u206615.01.2030 12:00\u2069 · נרשם אירוע תזמון");capture("schedule-logs-synthetic",720);
         assertFalse(OfflineMode.busy());
     }
@@ -347,15 +348,15 @@ public class ScreenTest {
         ScheduleBook.Rule oldOff=new ScheduleBook.Rule("156","", "1000000",ScheduleBook.ISRAEL,java.time.LocalTime.of(7,0),null,false,true);
         field("scheduleBook").set(a,new ScheduleBook(java.util.Collections.emptyList(),false).withLegacy(new ScheduleBook(java.util.Arrays.asList(oldOn,oldOff),false)));
         field("scheduleFetched").setLong(a,SystemClock.elapsedRealtime());
-        tap("תזמונים");match("תזמונים ישנים · לקריאה בלבד");
-        match("הדלקה ישנה");match("כיבוי ישן");match("מחיקת תזמון יחיד");absent("מחיקה");capture("migration-mock",720);
+        tap("תזמונים");assertFalse(match("תזמונים ישנים · לקריאה בלבד").isShown());tap("יש תזמון שדורש בדיקה");
+        assertTrue(match("תזמונים ישנים · לקריאה בלבד").isShown());absent("מחיקה");capture("migration-mock",720);
     }
     @Test public void isolatedOffRecoveryKeepsDaysAndOffTimeLocked()throws Exception{
         start(false);new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile();
         ScheduleBook.Rule off=new ScheduleBook.Rule("mockGroup","BY-123456789ab-OFF","1111100",ScheduleBook.ISRAEL,java.time.LocalTime.of(22,0),null,false,true);
         field("scheduleBook").set(a,new ScheduleBook(java.util.Arrays.asList(off),false));
         field("scheduleFetched").setLong(a,SystemClock.elapsedRealtime());
-        tap("תזמונים");tap("הוספת הדלקה לכיבוי זה");
+        tap("תזמונים");expandSchedule("22:00");tap("הוספת הדלקה לכיבוי זה");
         match("הכיבוי הקיים נשאר ללא שינוי");absent("ראשון");absent("כיבוי: \u206622:00\u2069");
         match("הדלקה: בחירת שעה");capture("recovery-mock",720);
         tap("הדלקה: בחירת שעה");android.app.TimePickerDialog picker=(android.app.TimePickerDialog)org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
@@ -374,7 +375,7 @@ public class ScreenTest {
         field("scheduleBook").set(a,new ScheduleBook(java.util.Arrays.asList(on,off),false));
         field("scheduleFetched").setLong(a,SystemClock.elapsedRealtime());
         field("scheduleFeedback").set(a,"נשמר ב־Tuya. השינוי אומת ברשימה המשותפת עם Smart Life; ביצוע פיזי לא אומת.");
-        tap("תזמונים");match("זוג הדלקה וכיבוי");capture("saved-schedule-mock",720);
+        tap("תזמונים");capture("saved-schedule-mock",720);expandSchedule("06:30");
         tap("מחיקת הדלקה בלבד");AlertDialog deletion=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
         String message=((TextView)deletion.findViewById(android.R.id.message)).getText().toString();
         assertTrue(message.contains("קבוצה"));assertTrue(message.contains("יישארו"));assertTrue(message.contains("123"));
@@ -393,8 +394,40 @@ public class ScreenTest {
         ScheduleBook.Rule orphan=new ScheduleBook.Rule("125","תזמון ישן",null,ScheduleBook.ISRAEL,java.time.LocalTime.of(7,0),date,true,true);
         field("scheduleBook").set(a,new ScheduleBook(java.util.Arrays.asList(oldOn,off,orphan),false));field("scheduleFetched").setLong(a,SystemClock.elapsedRealtime());
         tap("תזמונים");match("שתי הדלקות לפני אותו כיבוי");
-        tap("עריכה");match("עריכת תזמון");c.recreate();a=c.get();match("תזמונים לפי ימים ושעות");
+        expandSchedule("06:30");absent("עריכה");
+        field("scheduleBook").set(a,new ScheduleBook(java.util.Arrays.asList(oldOn,off),false));redraw();
+        expandSchedule("06:30");tap("עריכה");match("עריכת תזמון");c.recreate();a=c.get();match("תזמונים");
         match("העריכה נסגרה כשהמסך נטען מחדש. לא נפתח תזמון חדש; פתחו שוב את השורה המקורית לעריכה.");absent("שמירה ב־Tuya");
+    }
+    @Test public void cleanListPreviewAndSupportedEditOrSmartLife()throws Exception{
+        RuntimeEnvironment.setQualifiers("he-rIL-w360dp-h720dp-xhdpi");
+        start(false);new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile();
+        String mask="1111100";
+        ScheduleBook.Rule on=new ScheduleBook.Rule("101","",mask,ScheduleBook.ISRAEL,java.time.LocalTime.of(17,0),null,true,true);
+        ScheduleBook.Rule off=new ScheduleBook.Rule("102","BY-123456789ab-OFF",mask,ScheduleBook.ISRAEL,java.time.LocalTime.of(21,0),null,false,true);
+        ScheduleBook.Rule legacy=new ScheduleBook.Rule("103","",mask,ScheduleBook.ISRAEL,java.time.LocalTime.of(17,0),null,true,true);
+        field("scheduleBook").set(a,new ScheduleBook(java.util.Arrays.asList(off,on),false).withLegacy(new ScheduleBook(java.util.Arrays.asList(legacy),false)));
+        field("scheduleFetched").setLong(a,SystemClock.elapsedRealtime());tap("תזמונים");
+        capture("schedule-compact-preview",720,1440,64);
+        fullyVisible(match("\u206617:00\u2069"));fullyVisible(match("\u206621:00\u2069"));fullyVisible(match("תזמון חדש"));
+        assertFalse(match("תזמונים ישנים · לקריאה בלבד").isShown());absent("עריכה");
+        expandSchedule("17:00");capture("schedule-limit-preview",720,1440,64);absent("עריכה");
+        field("scheduleBook").set(a,new ScheduleBook(java.util.Arrays.asList(off),false));redraw();
+        expandSchedule("21:00");assertTrue(match("עריכה").isShown());tap("עריכה");match("עריכת תזמון");
+        capture("schedule-edit-preview",720,1440,64);match("כיבוי: \u206621:00\u2069");
+        assertEquals("",prefs().getString("network.audit.v14",""));
+    }
+    @Test public void pairWithOffNotificationsIsVisibleButNeverOffersEdit()throws Exception{
+        RuntimeEnvironment.setQualifiers("he-rIL-w320dp-h610dp-xhdpi");RuntimeEnvironment.setFontScale(1.6f);
+        start(false);new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile();
+        ScheduleBook.Rule on=new ScheduleBook.Rule("111","BY-123456789ab-ON","1000000",ScheduleBook.ISRAEL,java.time.LocalTime.of(16,0),null,true,true);
+        ScheduleBook.Rule off=new ScheduleBook.Rule("112","BY-123456789ab-OFF","1000000",ScheduleBook.ISRAEL,java.time.LocalTime.of(17,0),null,false,true,true,true,"114");
+        field("scheduleBook").set(a,new ScheduleBook(java.util.Arrays.asList(on,off),false));field("scheduleFetched").setLong(a,SystemClock.elapsedRealtime());
+        tap("תזמונים");capture("schedule-pair-large",640,1220,64);
+        fullyVisible(match("\u206616:00\u2069"));fullyVisible(match("\u206617:00\u2069  כיבוי · פעיל"));
+        expandSchedule("16:00");capture("schedule-pair-notification-large",640,1220,64);absent("עריכה");
+        assertTrue(((TextView)find(root(),"פרטים")).isShown());
+        assertEquals("",prefs().getString("network.audit.v14",""));
     }
     @Test public void migrationPreservesExistingModeIntentAndDefaultsToOfflineForFreshInstall(){
         SharedPreferences p=prefs();OfflineMode.migrate(p,true);assertFalse(OfflineMode.isDemo(p));

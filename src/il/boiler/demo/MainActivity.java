@@ -859,93 +859,147 @@ public final class MainActivity extends Activity {
         scheduleNote=switchLogNote=timingLogNote=scheduleFeedback="";resetDraft(null);
     }
     private void schedulePage(){
-        top("תזמונים לפי ימים ושעות","רשימה משותפת עם Smart Life, בשעון ישראל. שמירה אינה אישור שהמתג פעל.");
+        heading(body,"תזמונים",29);
+        body.addView(label("שעון ישראל · "+bidi("Smart Life"),14,MUTED,false,false));gap(body,10);
         if(!demoMode()&&!scheduleFeedback.isEmpty())info("עדכון מ־Tuya",scheduleFeedback);
         if(!demoMode()&&scheduleBook!=null)renderLegacyTimers(scheduleBook);
         if(demoMode())info("מצב הדגמה","הרשימה לא נטענת ואין כאן תזמונים מדומים או בקשות לשרת.");
         else if(!phoneKeys.exists())info("אין פרטי חיבור","כדי לראות תזמונים מהשרת, הגדירו את החיבור ל־Tuya.");
         else if(scheduleBook==null)info("רשימת תזמונים",scheduleBusy?"טוען את הרשימה…":scheduleNote.isEmpty()?"טרם התקבלה רשימה מ־Tuya.":scheduleNote);
-        else if(scheduleBook.rules.isEmpty())info("אין תזמונים ברשימה",scheduleBook.partial?"התשובה חלקית או לא תקינה. אי אפשר לקבוע שאין תזמונים.":"Tuya החזירה רשימת Smart Life ריקה. עדיין ייתכנו תזמונים ישנים או פעולות מסוג אחר.");
+        else if(scheduleBook.rules.isEmpty())info("אין תזמונים ברשימה",scheduleBook.partial?"התשובה חלקית או לא תקינה. אי אפשר לקבוע שאין תזמונים.":"רשימת Smart Life ריקה. עדיין ייתכנו תזמונים ישנים או פעולות אחרות.");
         else {
-            java.time.Instant now=java.time.Instant.now();
-            if(SystemClock.elapsedRealtime()-scheduleFetched>60000)info("תוצאה קודמת","רעננו כדי לוודא שהרשימה לא השתנתה.");
+            Instant now=Instant.now();
+            if(SystemClock.elapsedRealtime()-scheduleFetched>60000)body.addView(label("תוצאה קודמת · רעננו לבדיקה",14,BROWN,true,false));
             List<Instant> shared=scheduleBook.sharedOffStarts(now);
-            if(!shared.isEmpty()){
-                LinearLayout alert=box(0xffffe3df,RED,15);body.addView(alert);heading(alert,"שתי הדלקות לפני אותו כיבוי",22);
-                alert.addView(label("הדלקות: "+rtlTime(shared.get(0))+" וגם "+rtlTime(shared.get(1))+". כיבוי: "+rtlTime(shared.get(2))+". בדקו איזו הדלקה צריכה להישאר; השביתו רק את המיותרת והשאירו את הכיבוי. אם יש ספק, בדקו את המתג הפיזי.",17,RED,false,false));gap(body,10);
+            List<String> warnings=scheduleBook.warnings(now,cooldownMinutes());
+            if(!shared.isEmpty()||!warnings.isEmpty()){
+                LinearLayout details=col();
+                if(!shared.isEmpty())details.addView(label("הדלקות: "+rtlTime(shared.get(0))+" וגם "+rtlTime(shared.get(1))+". כיבוי: "+rtlTime(shared.get(2))+". בדקו איזו הדלקה צריכה להישאר והשאירו את הכיבוי.",15,BROWN,false,false));
+                for(String warning:warnings)details.addView(label(warning,15,BROWN,false,false));
+                scheduleDisclosure(shared.isEmpty()?"בדיקת תזמונים":"שתי הדלקות לפני אותו כיבוי",AMBER,BROWN,details);
             }
-            for(String warning:scheduleBook.warnings(now,cooldownMinutes())){
-                LinearLayout caution=box(AMBER,0,15);caution.addView(label("אזהרת תזמון",20,BROWN,true,false));
-                caution.addView(label(warning,17,BROWN,false,false));body.addView(caution);gap(body,10);
+            List<ScheduleBook.Rule> sorted=new ArrayList<>(scheduleBook.rules);
+            sorted.sort(Comparator.comparing((ScheduleBook.Rule r)->r.clock,Comparator.nullsLast(Comparator.naturalOrder())));
+            for(ScheduleBook.Rule rule:sorted){
+                TimerEditor.Rows pair=TimerEditor.pairFor(scheduleBook,rule);
+                boolean grouped=groupSchedulePair(pair);
+                if(!grouped||Boolean.TRUE.equals(rule.on))renderRule(rule,pair,grouped,now);
             }
-            for(ScheduleBook.Rule rule:scheduleBook.rules)renderRule(rule,now);
         }
+        Button create=button("תזמון חדש",18,GREEN,WHITE,0,48,()->{resetDraft(null);go("scheduleDraft");});
+        create.setEnabled(!scheduleBusy);body.addView(create,new LinearLayout.LayoutParams(-1,-2));gap(body,8);
+        body.addView(label("כיבוי מתוזמן אינו מנגנון בטיחות",13,BROWN,true,false));gap(body,5);
         if(!demoMode()&&phoneKeys.exists()){
-            Button list=button("רענון רשימה מ־Tuya",18,WHITE,GREEN,LINE,48,()->loadSchedules(false));
-            list.setEnabled(!scheduleBusy);body.addView(list,new LinearLayout.LayoutParams(-1,-2));gap(body,8);
-            addButton(body,"יומן ביצוע ודיווחי מתג",WHITE,GREEN,LINE,50,()->go("scheduleLogs"));gap(body,8);
+            LinearLayout secondary=col();
+            Button list=button("רענון רשימה מ־Tuya",16,WHITE,GREEN,LINE,48,()->loadSchedules(false));
+            list.setEnabled(!scheduleBusy);secondary.addView(list,new LinearLayout.LayoutParams(-1,-2));gap(secondary,6);
+            secondary.addView(button("יומן ביצוע ודיווחי מתג",16,WHITE,GREEN,LINE,48,()->go("scheduleLogs")),new LinearLayout.LayoutParams(-1,-2));gap(secondary,4);
+            if(scheduleBook!=null&&!scheduleBook.legacyMayStart()&&scheduleBook.legacy!=null&&!scheduleBook.legacy.rules.isEmpty()){
+                LinearLayout oldDetails=legacyScheduleDetails(scheduleBook);Button old=button("תזמונים ישנים · לקריאה בלבד",15,WHITE,GREEN,LINE,48,()->{});
+                secondary.addView(old);secondary.addView(oldDetails);setScheduleDisclosure(old,oldDetails,"תזמונים ישנים · לקריאה בלבד");
+            }
+            scheduleDisclosure("רענון, יומן ופרטים נוספים",WHITE,GREEN,secondary);
         }
-        Button create=button("תזמון חדש",20,GREEN,WHITE,0,52,()->{resetDraft(null);go("scheduleDraft");});
-        create.setEnabled(!scheduleBusy);body.addView(create,new LinearLayout.LayoutParams(-1,-2));gap(body,10);
-        info("כיבוי מתוזמן אינו מנגנון בטיחות",TimerEditor.RISK);
-        info("מחיקת תזמון יחיד","מחיקה מסירה רק את השורה שנבחרה מרשימת Smart Life. מחיקת הדלקה משאירה את הכיבוי של הזוג.");
-        back("חזרה למצב המתג");
+        LinearLayout safety=col();safety.addView(label(TimerEditor.RISK,15,MUTED,false,false));
+        safety.addView(label("מחיקה מסירה רק את השורה שנבחרה. מחיקת הדלקה משאירה את הכיבוי של הזוג.",15,MUTED,false,false));
+        scheduleDisclosure("איך התזמונים עובדים",WHITE,GREEN,safety);
+        body.addView(button("חזרה למצב המתג",16,WHITE,GREEN,LINE,48,()->go("cloud")),new LinearLayout.LayoutParams(-1,-2));
+    }
+    private void scheduleDisclosure(String title,int fill,int color,LinearLayout details){
+        LinearLayout card=box(fill,fill==WHITE?LINE:0,4);body.addView(card);
+        Button expand=button(title,15,fill,color,0,48,()->{});
+        card.addView(expand,new LinearLayout.LayoutParams(-1,-2));details.setPadding(d(9),0,d(9),d(6));card.addView(details);
+        setScheduleDisclosure(expand,details,title);gap(body,7);
+    }
+    private void setScheduleDisclosure(View toggle,View details,String name){
+        details.setVisibility(View.GONE);toggle.setContentDescription(name+" · הצגת פרטים");
+        toggle.setOnClickListener(v->{boolean opening=details.getVisibility()!=View.VISIBLE;
+            details.setVisibility(opening?View.VISIBLE:View.GONE);
+            toggle.setContentDescription(name+(opening?" · הסתרת פרטים":" · הצגת פרטים"));
+        });
+    }
+    private boolean groupSchedulePair(TimerEditor.Rows pair){
+        return pair!=null&&Objects.equals(pair.on.mask,pair.off.mask)&&Objects.equals(pair.on.oneDay,pair.off.oneDay)&&
+            Duration.between(pair.on.clock,pair.off.clock).toMinutes()>=cooldownMinutes();
+    }
+    private String scheduleState(ScheduleBook.Rule row){return row.enabled==null?"מצב לא ידוע":row.enabled?"פעיל":"מושבת";}
+    private String scheduleKind(ScheduleBook.Rule row){return row.on==null?"פעולה אחרת":row.on?"הדלקה":"כיבוי";}
+    private String scheduleTime(ScheduleBook.Rule row){return row.clock==null?"שעה לא ידועה":bidi(ScheduleBook.time(row.clock));}
+    private String scheduleDays(ScheduleBook.Rule row){
+        if(row.oneDay!=null)return bidi(row.oneDay.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu",Locale.US)));
+        if(row.mask==null)return "ימים לא ידועים";
+        String[] shortDays={"א׳","ב׳","ג׳","ד׳","ה׳","ו׳","שבת"};StringJoiner list=new StringJoiner(" · ");
+        for(int i=0;i<7;i++)if(row.mask.charAt(i)=='1')list.add(shortDays[i]);return list.toString();
     }
     private void renderLegacyTimers(ScheduleBook book){
-        if(!book.legacyChecked){info("בדיקת התזמונים הישנים לא הושלמה","עד שנוכל לקרוא את הרשימה הישנה, לא תישמר הדלקה חדשה. פעולות ישנות בענן אינן נמחקות בהתקנת העדכון.");return;}
-        if(book.legacy==null||book.legacy.rules.isEmpty()&&!book.legacy.partial)return;
-        info("תזמונים ישנים · לקריאה בלבד",book.legacyMayStart()?
-            "יש הדלקה ישנה פעילה או מצב לא ברור. האפליקציה לא תפעיל הדלקה חדשה. השביתו רק את ההדלקות הישנות דרך Device Timer ב־Tuya, והשאירו כיבויים פעילים שעדיין דרושים. לאחר מכן רעננו.":
-            "אלה תזמונים מהגרסאות הקודמות. הם אינם חלק מרשימת Smart Life. האפליקציה לא משנה אותם.");
-        for(ScheduleBook.Rule row:book.legacy.rules){
-            String kind=Boolean.TRUE.equals(row.on)?"הדלקה ישנה":Boolean.FALSE.equals(row.on)?"כיבוי ישן":"פעולה ישנה";
-            String detail=(row.clock==null?"":bidi(ScheduleBook.time(row.clock))+" · ")+(row.enabled==null?"מצב לא ידוע":row.enabled?"פעיל לפי Tuya":"מושבת לפי Tuya");
-            if(!row.id.isEmpty())detail+="\nמזהה: "+bidi(row.id);
-            Instant next=row.next(Instant.now());if(next!=null)detail+="\nמועד הבא: "+rtlTime(next);
-            info(kind,detail);
-        }
+        if(!book.legacyMayStart())return;
+        scheduleDisclosure("יש תזמון שדורש בדיקה",AMBER,BROWN,legacyScheduleDetails(book));
     }
-    private void renderRule(ScheduleBook.Rule rule,Instant now){
-        String type=rule.on==null?"פעולה אחרת":rule.on?"הדלקה":"כיבוי";
-        String name=TimerEditor.prefix(rule)==null?rule.name:"";
-        TimerEditor.Rows pair=TimerEditor.pairFor(scheduleBook,rule);
+    private LinearLayout legacyScheduleDetails(ScheduleBook book){
+        LinearLayout details=col();
+        details.addView(label(book.legacyMayStart()?"ייתכן שיש הדלקה פעילה ברשימה הישנה. לא ניתן לדעת לפי השעה אם זו אותה הדלקה. לא נשמור הדלקה חדשה עד לבדיקה.":"הרשימה הישנה נטענת בנפרד. אי אפשר לערוך אותה כאן.",15,BROWN,false,false));
+        details.addView(label("תזמונים ישנים · לקריאה בלבד",15,INK,true,false));
+        if(book.legacy!=null)for(ScheduleBook.Rule row:book.legacy.rules){
+            details.addView(label(scheduleKind(row)+" ישן · "+scheduleTime(row)+" · "+scheduleState(row),15,INK,true,false));
+            if(!row.id.isEmpty())details.addView(label("מזהה: "+bidi(row.id),13,MUTED,false,false));
+        }
+        return details;
+    }
+    private void renderRule(ScheduleBook.Rule rule,TimerEditor.Rows pair,boolean grouped,Instant now){
+        String kind=scheduleKind(rule),name=TimerEditor.prefix(rule)==null?rule.name:"";
         boolean pairedOn=pair!=null&&Boolean.TRUE.equals(rule.on);
-        String title=pairedOn?"זוג הדלקה וכיבוי":name.isEmpty()?type:type+" · "+name;
-        LinearLayout card=box(WHITE,LINE,15);body.addView(card);heading(card,title,20);
-        String detail="נשמר ב־Tuya · "+(rule.enabled==null?"פעילות לא ידועה":rule.enabled?"מופעל לפי הרשימה":"מושבת לפי הרשימה");
-        if(rule.ready())detail+="\n"+type+": "+bidi(ScheduleBook.time(rule.clock));
-        if(pairedOn)detail+=" · כיבוי: "+bidi(ScheduleBook.time(pair.off.clock))+(Boolean.TRUE.equals(pair.off.enabled)?"":" (מושבת)");
-        String days=ScheduleBook.days(rule.mask);
-        if(!days.isEmpty())detail+="\n"+days;
+        String editReason=TimerEditor.editBlocker(scheduleBook,rule,pair);
+        boolean canManage=!demoMode()&&phoneKeys.exists()&&!scheduleBusy&&rule.editable&&rule.ready()&&rule.enabled!=null&&TimerEditor.validId(rule.id)&&(pair==null||pairedOn);
+        LinearLayout card=box(WHITE,LINE,8);body.addView(card);gap(body,7);
+        LinearLayout summary=col();summary.setPadding(d(6),d(1),d(6),d(2));summary.setMinimumHeight(d(48));summary.setFocusable(true);
+        summary.setBackground(bg(SOFT,11,0));
+        summary.setAccessibilityDelegate(new View.AccessibilityDelegate(){@Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){super.onInitializeAccessibilityNodeInfo(host,info);info.setClassName(Button.class.getName());}});
+        LinearLayout primary=row();primary.setGravity(Gravity.CENTER_VERTICAL);card.addView(primary);
+        primary.addView(summary,new LinearLayout.LayoutParams(0,-2,1));
+        TextView first=label(scheduleTime(rule),25,INK,true,false);summary.addView(first);
+        boolean canToggle=canManage&&(Boolean.TRUE.equals(rule.enabled)||editReason.isEmpty()||Boolean.FALSE.equals(rule.on)&&ScheduleBook.ISRAEL.equals(rule.zone));
+        String title=kind+(canToggle?"":" · "+scheduleState(rule));
+        summary.addView(label(title,14,Boolean.TRUE.equals(rule.enabled)?GREEN:MUTED,true,false));
+        if(grouped){
+            TextView second=label(scheduleTime(pair.off)+"  "+"כיבוי · "+scheduleState(pair.off),16,INK,true,false);summary.addView(second);
+        }
+        summary.addView(label(scheduleDays(rule)+(ScheduleBook.ISRAEL.equals(rule.zone)?"":" · אזור זמן אחר"),13,MUTED,false,false));
+        String actionHint=editReason.isEmpty()?"פרטים ועריכה":pair!=null&&!pairedOn?"פרטים · ניהול דרך ההדלקה":"פרטים · לא ניתן לערוך כאן";
+        summary.addView(label(editReason.isEmpty()?"פרטים ועריכה":"פרטים",13,GREEN,false,false));
+        if(canToggle){
+            boolean active=Boolean.TRUE.equals(rule.enabled);
+            Button toggle=button(active?"פעיל":"מושבת",13,active?SOFT:WHITE,active?GREEN:MUTED,LINE,48,()->confirmSchedule(active?TimerEditor.Change.DISABLE:TimerEditor.Change.ENABLE,rule,null));
+            toggle.setContentDescription(kind+" "+scheduleTime(rule)+" · "+scheduleState(rule)+" · "+(active?"השבתה":"הפעלה"));
+            LinearLayout.LayoutParams status=new LinearLayout.LayoutParams(-2,-2);status.setMarginStart(d(6));primary.addView(toggle,status);
+        }
+        LinearLayout detail=col();card.addView(detail);
+        String line=name.isEmpty()?"":name+"\n";
         Instant next=rule.next(now);
-        if(next!=null)detail+="\n"+(rule.enabled==null?"מועד אם מופעל: ":"מועד הבא: ")+rtlTime(next)+" (ישראל)";
-        if(next!=null&&Boolean.TRUE.equals(rule.on)&&!pairedOn){
+        if(next!=null)line+="מועד הבא: "+rtlTime(next)+"\n";
+        if(grouped&&pair.off.next(now)!=null)line+="כיבוי הבא: "+rtlTime(pair.off.next(now))+"\n";
+        if(pair!=null&&!grouped)line+="הימים או השעות של שתי השורות אינם תואמים לזוג, ולכן הן מוצגות בנפרד.\n";
+        if(next!=null&&Boolean.TRUE.equals(rule.on)&&pair==null){
             Instant candidate=scheduleBook.candidateOff(next);
-            detail+=candidate==null?"\nלא נמצא כיבוי פעיל ב־24 שעות אחרי ההדלקה הבאה.":"\nכיבוי אחר ברשימה: "+rtlTime(candidate)+" (לא מקושר להדלקה).";
+            line+=candidate==null?"לא נמצא כיבוי פעיל ב־24 שעות אחרי ההדלקה הבאה.\n":"כיבוי אחר ברשימה: "+rtlTime(candidate)+" (לא מקושר להדלקה).\n";
         }
-        if(!rule.ready())detail+="\nחסר מידע לחישוב המועד או זיהוי הפעולה.";
-        else if(next==null&&!Boolean.FALSE.equals(rule.enabled))detail+="\nאין מופע עתידי ברור לפי התשובה.";
-        if(pair!=null&&!pairedOn)detail+="\nשורת כיבוי של זוג. לניהול, פתחו את שורת ההדלקה.";
-        if(!rule.editable)detail+="\nלניהול הקבוצה, פתחו את Smart Life.";
-        else if(rule.appPush)detail+="\nעריכת זמנים ב־Smart Life תשמור על ההתראות של השורה.";
-        detail+="\nביצוע פיזי לא אומת.";
-        card.addView(label(detail,17,MUTED,false,false));
-        if(!demoMode()&&phoneKeys.exists()&&!scheduleBusy&&rule.editable&&rule.ready()&&rule.enabled!=null&&TimerEditor.validId(rule.id)&&(pair==null||pairedOn)){
-            boolean edit=!rule.appPush&&ScheduleBook.ISRAEL.equals(rule.zone)&&(pairedOn||Boolean.FALSE.equals(rule.on));
-            if(edit){gap(card,8);addButton(card,"עריכה",WHITE,GREEN,LINE,48,()->{resetDraft(rule);go("scheduleDraft");});}
-            if(TimerEditor.canCompletePair(scheduleBook,rule)){
-                gap(card,8);addButton(card,"הוספת הדלקה לכיבוי זה",WHITE,GREEN,LINE,48,()->{
-                    resetDraft(rule);draftCompletePair=true;draftOffOnly=false;go("scheduleDraft");
-                });
+        if(!editReason.isEmpty())line+=editReason+"\n";
+        line+="ביצוע פיזי לא אומת.";
+        detail.addView(label(line,15,MUTED,false,false));
+        if(canManage){
+            boolean edit=editReason.isEmpty();
+            if(edit)detail.addView(button("עריכה",17,GREEN,WHITE,0,48,()->{resetDraft(rule);go("scheduleDraft");}),new LinearLayout.LayoutParams(-1,-2));
+            if(TimerEditor.canCompletePair(scheduleBook,rule))addButton(detail,"הוספת הדלקה לכיבוי זה",WHITE,GREEN,LINE,48,()->{
+                resetDraft(rule);draftCompletePair=true;draftOffOnly=false;go("scheduleDraft");
+            });
+            if(canToggle){
+                boolean active=Boolean.TRUE.equals(rule.enabled);gap(detail,4);
+                detail.addView(button(active?(pairedOn?"השבתת הדלקה בלבד":"השבתה"):"הפעלה",16,WHITE,GREEN,LINE,48,()->confirmSchedule(active?TimerEditor.Change.DISABLE:TimerEditor.Change.ENABLE,rule,null)),new LinearLayout.LayoutParams(-1,-2));
             }
-            if(Boolean.TRUE.equals(rule.enabled)||edit||Boolean.FALSE.equals(rule.on)&&ScheduleBook.ISRAEL.equals(rule.zone)){
-                gap(card,8); boolean active=Boolean.TRUE.equals(rule.enabled);
-                String toggle=active?(pairedOn?"השבתת הדלקה בלבד":"השבתה"):"הפעלה";
-                addButton(card,toggle,WHITE,GREEN,LINE,48,()->confirmSchedule(active?TimerEditor.Change.DISABLE:TimerEditor.Change.ENABLE,rule,null));
-            }
-            gap(card,8);addButton(card,pairedOn?"מחיקת הדלקה בלבד":"מחיקה",WHITE,RED,LINE,48,()->confirmSchedule(TimerEditor.Change.DELETE,rule,null));
+            gap(detail,4);detail.addView(button(pairedOn?"מחיקת הדלקה בלבד":"מחיקה",16,WHITE,RED,LINE,48,()->confirmSchedule(TimerEditor.Change.DELETE,rule,null)),new LinearLayout.LayoutParams(-1,-2));
         }
-        gap(body,10);
+        String spoken=(grouped?"זוג הדלקה וכיבוי · ":"")+kind+" · "+scheduleTime(rule)+" · "+scheduleState(rule)+" · "+scheduleDays(rule)+(grouped?" · כיבוי "+scheduleTime(pair.off)+" · "+scheduleState(pair.off):"")+" · "+actionHint;
+        setScheduleDisclosure(summary,detail,spoken);
+        for(int i=0;i<summary.getChildCount();i++)summary.getChildAt(i).setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     private void logsPage(){
         top("יומן ביצוע ודיווחי מתג","24 השעות האחרונות לפי השעון בישראל. אירוע תזמון ודיווח מצב הם ראיות נפרדות.");

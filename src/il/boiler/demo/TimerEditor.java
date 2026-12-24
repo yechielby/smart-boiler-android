@@ -101,6 +101,21 @@ final class TimerEditor {
         }
         return on!=null&&off!=null?new Rows(on,off):null;
     }
+    static String editBlocker(ScheduleBook book,ScheduleBook.Rule row,Rows pair){
+        if(!row.ready()||!row.editable||row.enabled==null||!validId(row.id)||!book.panelWritable||book.partial)
+            return "העריכה כאן לא זמינה. בדקו את השורה ב־Smart Life.";
+        if(row.appPush||pair!=null&&(pair.on.appPush||pair.off.appPush))
+            return "ערכו ב־Smart Life כדי לשמור על הגדרות ההתראות.";
+        if(!ScheduleBook.ISRAEL.equals(row.zone))return "התזמון באזור זמן אחר. ערכו ב־Smart Life.";
+        if(pair!=null&&Boolean.FALSE.equals(row.on))return "לעריכת הזוג, פתחו את שורת ההדלקה.";
+        if(pair==null&&Boolean.TRUE.equals(row.on))return "ההדלקה אינה חלק מזוג מזוהה. ערכו ב־Smart Life.";
+        if(pair!=null&&!Boolean.TRUE.equals(pair.off.enabled)||pair==null&&!Boolean.TRUE.equals(row.enabled))
+            return "הכיבוי מושבת. ערכו ב־Smart Life כדי לא להפעיל אותו בטעות.";
+        if(pair==null&&(prefix(row)==null||!row.name.endsWith("-OFF")))return "ערכו ב־Smart Life כדי לשמור על פרטי השורה.";
+        try{protectOff(book,excluded(pair==null?null:pair.on,pair==null?row:pair.off));}
+        catch(Blocked e){return e.getMessage();}
+        return "";
+    }
     static boolean same(ScheduleBook.Rule a,ScheduleBook.Rule b){
         return a!=null&&b!=null&&a.id.equals(b.id)&&a.name.equals(b.name)&&Objects.equals(a.clock,b.clock)&&
             Objects.equals(a.zone,b.zone)&&Objects.equals(a.mask,b.mask)&&Objects.equals(a.oneDay,b.oneDay)&&
@@ -319,7 +334,7 @@ final class TimerEditor {
         if(row!=null&&(!row.editable||!validId(row.id)||row.enabled==null||!row.ready()))throw new Blocked("אין מספיק מידע מ־Tuya לשינוי השורה.");
         if(off!=null&&ambiguousOff(book,off,previous))throw new Blocked("זוהתה שורה קשורה שלא ניתן לאמת. בדקו את הזוג ב־Tuya לפני שינוי הכיבוי.");
         if(change==Change.SAVE||change==Change.ENABLE){
-            if(change==Change.SAVE&&row!=null&&row.appPush)throw new Blocked("ערכו את השורה ב־Smart Life כדי לשמור על הגדרות ההתראות שלה.");
+            if(change==Change.SAVE&&row!=null){String editBlock=editBlocker(book,row,previous);if(!editBlock.isEmpty())throw new Blocked(editBlock);}
             if(row!=null&&!ScheduleBook.ISRAEL.equals(row.zone))throw new Blocked("האפליקציה מנהלת רק תזמונים בשעון ישראל.");
             if(row!=null&&Boolean.TRUE.equals(row.on)&&previous==null)throw new Blocked("אין זוג הדלקה וכיבוי מזוהה. צרו זוג חדש במקום להפעיל שורה זו.");
             if(change==Change.ENABLE){
