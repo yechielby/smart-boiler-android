@@ -16,7 +16,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 /** Project credentials are encrypted before file I/O. No backup/transfer or plaintext fallback. */
-final class PhoneKeys {
+class PhoneKeys {
     private static final String STORE="AndroidKeyStore", ALIAS="boiler-tuya-device-local-v1";
     private static final String AES="AES/GCM/NoPadding";
     private final AtomicFile file;

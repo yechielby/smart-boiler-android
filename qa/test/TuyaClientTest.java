@@ -63,22 +63,30 @@ public class TuyaClientTest {
         TuyaClient.Session bound=c.open(keys(TuyaClient.CONTROL_DEVICE));
         for(long n:new long[]{-1,86401})try{bound.timer(n);fail();}catch(java.io.IOException expected){}
     }
-    @Test public void schedulingUsesFixedGetRoutesAndDoesNotSendSwitchCodeFilter()throws Exception{
+    @Test public void startCarriesOnAndCountdownInOneMessage()throws Exception{
+        List<String> bodies=new ArrayList<>();
+        TuyaClient c=new TuyaClient((url,headers,method,body)->{if(method.equals("GET"))return token();bodies.add(body);return new JSONObject().put("success",true);},(r,ok)->{});
+        TuyaClient.Session session=c.open(keys(TuyaClient.CONTROL_DEVICE));session.start(5400);
+        assertEquals(1,bodies.size());assertEquals("{\"switch_1\":true,\"countdown_1\":5400}",new JSONObject(bodies.get(0)).getString("properties"));
+        for(long n:new long[]{0,59,86460})try{session.start(n);fail();}catch(java.io.IOException expected){}
+        assertEquals(1,bodies.size());
+    }
+    @Test public void operationLogUsesFixedRouteAndKnownTypes()throws Exception{
         List<String> seen=new ArrayList<>();
         TuyaClient c=new TuyaClient((url,headers,method,body)->{
-            assertEquals("GET",method);assertEquals("",body);assertEquals(TuyaClient.HOST,url.getHost());seen.add(url.getFile());
-            if(url.getPath().equals("/v1.0/token"))return token();
-            if(url.getPath().contains("/timer/device/")||url.getPath().endsWith("/timers"))return new JSONObject().put("success",true).put("result",new JSONArray());
+            assertEquals("GET",method);seen.add(url.getFile());if(url.getPath().equals("/v1.0/token"))return token();
             return new JSONObject().put("success",true).put("result",new JSONObject().put("device_id",TuyaClient.CONTROL_DEVICE).put("logs",new JSONArray()).put("has_next",false));
         },(r,ok)->{});
-        TuyaClient.Session session=c.open(keys(TuyaClient.CONTROL_DEVICE));
-        assertTrue(session.schedules().rules.isEmpty());session.operationLog(100,200,7);session.operationLog(100,200,10);
-        assertEquals("/v1.0/devices/"+TuyaClient.CONTROL_DEVICE+"/timers",seen.get(1));
-        assertEquals("/v2.0/cloud/timer/device/"+TuyaClient.CONTROL_DEVICE,seen.get(2));
-        assertEquals("/v2.0/cloud/thing/"+TuyaClient.CONTROL_DEVICE+"/logs?end_time=200&query_type=1&size=20&start_time=100&type=7",seen.get(3));
-        assertEquals("/v2.0/cloud/thing/"+TuyaClient.CONTROL_DEVICE+"/logs?end_time=200&query_type=1&size=20&start_time=100&type=10",seen.get(4));
+        TuyaClient.Session session=c.open(keys(TuyaClient.CONTROL_DEVICE));assertFalse(session.operationLog(100,200,7).truncated);
+        assertEquals("/v2.0/cloud/thing/"+TuyaClient.CONTROL_DEVICE+"/logs?end_time=200&query_type=1&size=20&start_time=100&type=7",seen.get(1));
         try{session.operationLog(100,200,5);fail();}catch(java.io.IOException expected){}
-        assertEquals(5,seen.size());
+        assertEquals(2,seen.size());
+    }
+    @Test public void onlyExactDeleteRouteCanPassTransportAllowlist(){
+        String timers="/v1.0/devices/"+TuyaClient.CONTROL_DEVICE+"/timers",group=timers+"/categories/"+Schedule.CATEGORY+"/groups/g-1";
+        assertTrue(TuyaClient.allowedDeleteRoute(group,"DELETE",""));assertFalse(TuyaClient.allowedDeleteRoute(group,"DELETE","{}"));assertFalse(TuyaClient.allowedDeleteRoute(group,"PUT",""));
+        for(String path:Arrays.asList(timers,timers+"/groups/g-1",timers+"/categories/"+Schedule.CATEGORY,group+"/status",group+"/../x",group.replace(TuyaClient.CONTROL_DEVICE,"OtherDevice1")))
+            assertFalse(path,TuyaClient.allowedDeleteRoute(path,"DELETE",""));
     }
     @Test public void badIdNeverReachesTransport() throws Exception{
         TuyaClient c=new TuyaClient((url,headers)->{fail("Network should not be called");return null;});

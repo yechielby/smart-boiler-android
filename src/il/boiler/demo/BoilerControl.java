@@ -9,6 +9,8 @@ final class BoilerControl {
         TuyaClient.Snapshot read() throws Exception;
         void relay(boolean on) throws Exception;
         void timer(long seconds) throws Exception;
+        /** ON and the countdown in a single message. */
+        void start(long seconds) throws Exception;
     }
     interface State {
         boolean watching();
@@ -16,6 +18,8 @@ final class BoilerControl {
         long waitFromAttempt();
         long interval();
         void recordAttempt() throws IOException;
+        /** Whether the switch applied ON and the countdown from one message. Schedules depend on it. */
+        void startsTogether(boolean confirmed);
     }
     interface Progress { void stage(String message); }
     interface Sleep { void waitForReport() throws InterruptedException; }
@@ -88,11 +92,17 @@ final class BoilerControl {
         // Persist the uncertainty BEFORE touching the relay. After a process kill, resuming will recheck.
         state.watch(true);state.recordAttempt();
         try{
-            progress.stage("שולח פקודת הדלקה…");device.relay(true);
             String minutes=selectedSeconds==60?"לדקה אחת":"ל־"+(selectedSeconds/60)+" דקות";
-            progress.stage("Tuya קיבלה פקודת הדלקה. שולח טיימר "+minutes+"…");device.timer(selectedSeconds);
-            progress.stage("Tuya קיבלה פקודת טיימר. ממתין לדיווח המתג…");
-            if(!confirmArmed(before,selectedSeconds,true))throw new IOException("Start not confirmed");
+            progress.stage("שולח הדלקה "+minutes+"…");device.start(selectedSeconds);
+            progress.stage("Tuya קיבלה את הפקודה. ממתין לדיווח המתג…");
+            boolean together=confirmArmed(before,selectedSeconds,true);
+            if(!together){
+                // The switch may be ON without having taken the countdown. Send it once more on its own.
+                if(!last.hasRelay()||!Boolean.TRUE.equals(last.relay)||last.relayTime<=before.relayTime)throw new IOException("Start not confirmed");
+                progress.stage("ההדלקה דווחה בלי ספירה. שולח את הטיימר בנפרד…");device.timer(selectedSeconds);
+                if(!confirmArmed(before,selectedSeconds,true))throw new IOException("Start not confirmed");
+            }
+            state.startsTogether(together);
             return note("דיווח Tuya: המתג דולק ונקלט טיימר "+minutes+".");
         }catch(Exception failure){
             progress.stage("ההדלקה או הטיימר לא אומתו. שולח פקודת כיבוי…");
