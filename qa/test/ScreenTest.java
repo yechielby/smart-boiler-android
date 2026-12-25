@@ -382,8 +382,51 @@ public class ScreenTest {
         ScheduleBook.Rule oldOff=new ScheduleBook.Rule("156","", "1000000",ScheduleBook.ISRAEL,java.time.LocalTime.of(7,0),null,false,true);
         field("scheduleBook").set(a,new ScheduleBook(java.util.Collections.emptyList(),false).withLegacy(new ScheduleBook(java.util.Arrays.asList(oldOn,oldOff),false)));
         field("scheduleFetched").setLong(a,SystemClock.elapsedRealtime());
-        tap("תזמונים");assertFalse(match("תזמונים ישנים · לקריאה בלבד").isShown());tap("יש תזמון שדורש בדיקה");
-        assertTrue(match("תזמונים ישנים · לקריאה בלבד").isShown());absent("מחיקה");capture("migration-mock",720);
+        tap("תזמונים");match(ScheduleDisplayCheck.INCOMPLETE);
+        absent("תזמונים ישנים · לקריאה בלבד");absent("מחיקה");capture("migration-mock",720);
+    }
+    @Test public void exactTwoPairsShowOneListAndNoUnverifiedNotice()throws Exception{
+        start(false);new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile();
+        scheduleFixture(PanelTimerTest.twoPairDisplayFixture(""));tap("תזמונים");
+        match("\u206608:10\u2069");match("\u206610:25\u2069");
+        match("\u206609:05\u2069  כיבוי · פעיל");match("\u206611:45\u2069  כיבוי · פעיל");
+        absent(ScheduleDisplayCheck.INCOMPLETE);absent(ScheduleDisplayCheck.ROW_CONFLICT);absent(ScheduleDisplayCheck.UNMATCHED);
+        tap("רענון, יומן ופרטים נוספים");absent("תזמונים ישנים · לקריאה בלבד");
+        capture("one-list-exact-two-pairs-mock",720,1600,64);
+    }
+    @Test public void knownIdentityTimeDisagreementIsExplainedOnTheCardNotASecondList()throws Exception{
+        start(false);new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile();
+        scheduleFixture(PanelTimerTest.twoPairDisplayFixture("firstTime"));tap("תזמונים");
+        View first=match("\u206608:10\u2069"); View card=(View)first.getParent().getParent().getParent();
+        assertNotNull(find(card,ScheduleDisplayCheck.ROW_CONFLICT));
+        View other=match("\u206610:25\u2069");
+        assertNull(find((View)other.getParent().getParent().getParent(),ScheduleDisplayCheck.ROW_CONFLICT));
+        match("התקבלו מ־Tuya דיווחים שונים על שעה (בדיווח הנוסף: \u206605:27\u2069). אל תסתמכו על התזמון עד לבדיקה.");
+        absent(ScheduleDisplayCheck.UNMATCHED);absent("\u206605:27\u2069");
+        capture("one-list-linked-conflict-mock",720,1740,64);
+        expandSchedule("08:10");absent("עריכה");
+    }
+    @Test public void unmatchedStartNeedsVisibleWarningEvenWhenNoRowCanHostIt()throws Exception{
+        start(false);new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile();
+        scheduleFixture(PanelTimerTest.twoPairDisplayFixture("extra"));tap("תזמונים");
+        match(ScheduleDisplayCheck.UNMATCHED);absent(ScheduleDisplayCheck.ROW_CONFLICT);absent("\u206611:30\u2069");
+        tap("רענון, יומן ופרטים נוספים");absent("תזמונים ישנים · לקריאה בלבד");
+        capture("one-list-unmatched-start-mock",720,1720,64);
+    }
+    @Test public void externallyEditedStartWithLostAliasAndPushStaysSeparateAndExplainsWhy()throws Exception{
+        start(false);new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile();
+        scheduleFixture(PanelTimerTest.twoPairDisplayFixture("externalAppEdit"));tap("תזמונים");
+        match(ScheduleDisplayCheck.UNIDENTIFIED);match("\u206608:11\u2069");match("\u206609:05\u2069");
+        match("\u206611:45\u2069  כיבוי · פעיל");absent("\u206609:05\u2069  כיבוי · פעיל");
+        match(ScheduleDisplayCheck.UNPAIRED_PUSH);absent("תזמונים ישנים · לקריאה בלבד");absent("עריכה");
+        match("חסר סימון שמקשר בין ההדלקה לכיבוי. התקבל מ־Tuya דיווח שהתראת האפליקציה פעילה. האפליקציה לא שינתה את ההגדרה.");
+        capture("one-list-external-identity-loss-mock",720,1820,64);
+        for(String fault:new String[]{"externalAppEditMissingPush","externalAppEditMalformedPush"}){
+            scheduleFixture(PanelTimerTest.twoPairDisplayFixture(fault));redraw();
+            match("חסר סימון שמקשר בין ההדלקה לכיבוי. לא התקבל מ־Tuya דיווח תקין על מצב התראת האפליקציה. האפליקציה לא שינתה את ההגדרה.");
+            absent("עריכה");
+            if(fault.endsWith("MissingPush"))capture("one-list-unknown-push-mock",720,1840,64);
+        }
     }
     @Test public void isolatedOffRecoveryKeepsDaysAndOffTimeLocked()throws Exception{
         start(false);new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile();
@@ -444,7 +487,7 @@ public class ScreenTest {
         field("scheduleFetched").setLong(a,SystemClock.elapsedRealtime());tap("תזמונים");
         capture("schedule-compact-preview",720,1440,64);
         fullyVisible(match("\u206617:00\u2069"));fullyVisible(match("\u206621:00\u2069"));fullyVisible(match("תזמון חדש"));
-        assertFalse(match("תזמונים ישנים · לקריאה בלבד").isShown());absent("עריכה");
+        absent("תזמונים ישנים · לקריאה בלבד");absent("עריכה");
         expandSchedule("17:00");capture("schedule-limit-preview",720,1440,64);absent("עריכה");
         scheduleFixture(PanelTimerTest.fixtureBook(off));redraw();
         expandSchedule("21:00");assertTrue(match("עריכה").isShown());tap("עריכה");match("עריכת תזמון");
@@ -469,9 +512,9 @@ public class ScreenTest {
         start(false);new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile();
         scheduleFixture(PanelTimerTest.syntheticMirroredBook(true));
         field("scheduleFetched").setLong(a,SystemClock.elapsedRealtime());
-        tap("תזמונים");match("יש תזמון שדורש בדיקה");expandSchedule("08:10");absent("עריכה");
+        tap("תזמונים");match(ScheduleDisplayCheck.UNMATCHED);expandSchedule("08:10");absent("עריכה");
         scheduleFixture(PanelTimerTest.syntheticMirroredBook(false));redraw();
-        absent("יש תזמון שדורש בדיקה");absent("לא כל התזמונים נבדקו");absent("שתי הדלקות לפני אותו כיבוי");
+        absent(ScheduleDisplayCheck.UNMATCHED);absent(ScheduleDisplayCheck.INCOMPLETE);absent("שתי הדלקות לפני אותו כיבוי");
         capture("verified-mirror-list-mock",720,1440,64);fullyVisible(match("לכיבוי חירום"));
         expandSchedule("08:10");tap("עריכה");match("עריכת תזמון");assertNotNull(field("draftMirrorOff").get(a));
         match("הדלקה: \u206608:10\u2069");match("כיבוי: \u206609:05\u2069");capture("verified-mirror-edit-mock",720,1840,64);
@@ -499,9 +542,8 @@ public class ScreenTest {
             field("scheduleBook").set(a,classic.withLegacy(i==0?null:new ScheduleBook(java.util.Collections.singletonList(second),false)));
             field("scheduleFetched").setLong(a,SystemClock.elapsedRealtime());
             field("screen").set(a,"schedules");redraw();
-            String cue=i==0?"לא כל התזמונים נבדקו":"יש תזמון שדורש בדיקה";
-            match("למה אי אפשר לערוך?");tap(cue);assertTrue(match(check.reason).isShown());
-            capture("legacy-"+cases[i],720,1440,64);tap(cue);
+            match("למה אי אפשר לערוך?");assertTrue(match(ScheduleDisplayCheck.INCOMPLETE).isShown());
+            capture("legacy-"+cases[i],720,1440,64);
             expandSchedule("16:00");match("עריכה לא זמינה כאן");assertTrue(match(TimerEditor.MIRROR_UNVERIFIED).isShown());absent("עריכה");
             capture("edit-"+cases[i],720,1440,64);
             tap("תזמון חדש");((boolean[])field("draftDays").get(a))[2]=true;

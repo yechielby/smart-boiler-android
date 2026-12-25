@@ -37,14 +37,18 @@ final class ScheduleBook {
         final LocalTime clock;
         final LocalDate oneDay;
         final Boolean on,enabled;
-        final boolean editable,appPush;
+        final boolean editable,appPush; // For writes: existing fail-closed interpretation.
+        final Boolean appPushReported; // For display only: true/false only when explicitly reported as a boolean.
         final String timerId;
         Rule(String id,String name,String mask,ZoneId zone,LocalTime clock,LocalDate oneDay,Boolean on,Boolean enabled){
             this(id,name,mask,zone,clock,oneDay,on,enabled,true,false,"");
         }
         Rule(String id,String name,String mask,ZoneId zone,LocalTime clock,LocalDate oneDay,Boolean on,Boolean enabled,boolean editable,boolean appPush,String timerId){
+            this(id,name,mask,zone,clock,oneDay,on,enabled,editable,appPush,timerId,null);
+        }
+        Rule(String id,String name,String mask,ZoneId zone,LocalTime clock,LocalDate oneDay,Boolean on,Boolean enabled,boolean editable,boolean appPush,String timerId,Boolean appPushReported){
             this.id=id;this.name=name;this.mask=mask;this.zone=zone;this.clock=clock;this.oneDay=oneDay;this.on=on;this.enabled=enabled;
-            this.editable=editable;this.appPush=appPush;this.timerId=timerId;
+            this.editable=editable;this.appPush=appPush;this.timerId=timerId;this.appPushReported=appPushReported;
         }
         boolean ready(){return zone!=null&&clock!=null&&(mask!=null||oneDay!=null)&&on!=null;}
         boolean fires(LocalDate day){return oneDay!=null?oneDay.equals(day):mask!=null&&mask.charAt(day.getDayOfWeek().getValue()%7)=='1';}
@@ -108,10 +112,10 @@ final class ScheduleBook {
     }
     enum LegacyCheck {
         CLEAR(""),
-        UNREADABLE("לא הצלחנו לקרוא מ־Tuya את רשימת התזמונים הנוספת."),
-        PARTIAL("Tuya החזירה רק חלק מרשימת התזמונים הנוספת."),
-        ACTIVE_START("ברשימת התזמונים הנוספת מופיעה הדלקה פעילה."),
-        UNCERTAIN_START("ברשימת התזמונים הנוספת יש שורה שלא ניתן לשלול שתדליק את הדוד.");
+        UNREADABLE("לא הצלחנו להשלים את בדיקת התזמונים מול Tuya."),
+        PARTIAL("Tuya החזירה רק חלק מנתוני התזמונים."),
+        ACTIVE_START("Tuya מדווחת על הדלקה פעילה שטרם אומתה."),
+        UNCERTAIN_START("Tuya דיווחה על נתון שלא ניתן לשלול שהוא הדלקה.");
         final String reason;
         LegacyCheck(String reason){this.reason=reason;}
         boolean readIssue(){return this==UNREADABLE||this==PARTIAL;}
@@ -164,8 +168,8 @@ final class ScheduleBook {
                     Boolean active=status==0||catStatus==0||catStatus==2?Boolean.FALSE:status==1&&catStatus==1?Boolean.TRUE:null;
                     boolean writable=singleton&&childOk&&active!=null;
                     String id=writable?groupId:"/"+name+"/"+groupId+"/"+(childOk?child:Integer.toString(k));
-                    Rule r=readRule(row,id,"switch",active,writable,!Boolean.FALSE.equals(bool(row.opt("is_app_push"))),childOk?child:"");
-                    if(writable&&!r.ready())r=new Rule(id,r.name,r.mask,r.zone,r.clock,r.oneDay,r.on,r.enabled,false,r.appPush,r.timerId);
+                    Rule r=readRule(row,id,"switch",active,writable,childOk?child:"");
+                    if(writable&&!r.ready())r=new Rule(id,r.name,r.mask,r.zone,r.clock,r.oneDay,r.on,r.enabled,false,r.appPush,r.timerId,r.appPushReported);
                     found.add(r);
                 }
             }
@@ -173,7 +177,7 @@ final class ScheduleBook {
         return new ScheduleBook(found,partial,panelWritable,true,null,null,strictPanelShape(categories),wholeResponse(response)&&strictMutationPanel(categories),replyTime(response),System.currentTimeMillis(),observed);
     }
     private static int state(JSONObject o){String x=o.optString("status","");return x.matches("[012]")?Integer.parseInt(x):-1;}
-    private static Rule readRule(JSONObject row,String id,String code,Boolean enabled,boolean writable,boolean appPush,String child){
+    private static Rule readRule(JSONObject row,String id,String code,Boolean enabled,boolean writable,String child){
         String mask=row.optString("loops","");if(!mask.matches("[01]{7}")||"0000000".equals(mask))mask=null;
         LocalDate once=null;String date=row.optString("date","");
         if(!date.isEmpty()&&!"00000000".equals(date)){
@@ -184,7 +188,10 @@ final class ScheduleBook {
         if(raw.matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))clock=LocalTime.parse(raw);
         Boolean on=null;JSONArray f=row.optJSONArray("functions");
         if(f!=null&&f.length()==1){JSONObject fn=f.optJSONObject(0);if(fn!=null&&code.equals(fn.optString("code")))on=bool(fn.opt("value"));}
-        return new Rule(id,safe(row.optString("alias_name",""),75),mask,zone,clock,once,on,enabled,writable,appPush,child);
+        Object rawPush=row.opt("is_app_push");
+        boolean appPush=!Boolean.FALSE.equals(bool(rawPush)); // Preserve the existing write-side interpretation.
+        return new Rule(id,safe(row.optString("alias_name",""),75),mask,zone,clock,once,on,enabled,writable,appPush,child,
+            rawPush instanceof Boolean?(Boolean)rawPush:null);
     }
     static ScheduleBook parse(JSONObject response)throws IOException{
         JSONArray rows=response.optJSONArray("result");if(rows==null)throw new IOException("Invalid timer list");

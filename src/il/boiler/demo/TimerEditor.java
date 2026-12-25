@@ -77,7 +77,7 @@ final class TimerEditor {
         }
         return on!=null&&off!=null?new Rows(on,off):null;
     }
-    static final String MIRROR_UNVERIFIED="נתוני התזמונים לא ברורים או ששתי הרשימות אינן תואמות. רעננו ובדקו את רשימת התזמונים לפני ניסיון נוסף.";
+    static final String MIRROR_UNVERIFIED="לא ניתן לאמת את נתוני התזמונים מול Tuya. רעננו את רשימת התזמונים לפני ניסיון נוסף.";
     static final String FAILURE="ייתכן שההדלקה פעילה או מושבתת, ושהכיבוי נשאר בשעה הישנה, עבר לשעה החדשה או לא אומת. בדקו את שתי השורות ואת מצבן לפני ניסיון נוסף. אם יש ספק שהדוד דולק, השתמשו בכיבוי חירום באפליקציה או כבו במתג הפיזי.";
     static String mutationFailure(Exception e,boolean attempted){
         String reason=e instanceof Blocked?e.getMessage():e instanceof TuyaClient.TuyaError?
@@ -93,7 +93,7 @@ final class TimerEditor {
         return "";
     }
     static boolean sameChild(ScheduleBook.Rule a,ScheduleBook.Rule b){return same(a,b)&&a.timerId.equals(b.timerId);}
-    private static boolean matchedProjection(ScheduleBook.Rule classic,ScheduleBook.Rule v2){
+    static boolean matchedProjection(ScheduleBook.Rule classic,ScheduleBook.Rule v2){
         return v2!=null&&v2.ready()&&classic.timerId.equals(v2.id)&&classic.name.equals(v2.name)&&classic.enabled.equals(v2.enabled)&&
             classic.on.equals(v2.on)&&classic.clock.equals(v2.clock)&&classic.zone.equals(v2.zone)&&
             Objects.equals(classic.mask,v2.mask)&&Objects.equals(classic.oneDay,v2.oneDay);
@@ -135,7 +135,7 @@ final class TimerEditor {
         return validate(plan,validationView(book),excluded(pair.on,pair.off),now,min);
     }
     private static boolean freshReply(long time,long received){return time>0&&time>=received-20_000L&&time<=received+3_000L;}
-    private static boolean comparableAtReceipt(ScheduleBook book){
+    static boolean comparableAtReceipt(ScheduleBook book){
         if(book==null||book.legacyProjection==null)return false;
         ScheduleBook other=book.legacyProjection;
         return freshReply(book.replyTime,book.replyReceivedAt)&&freshReply(other.replyTime,other.replyReceivedAt)&&

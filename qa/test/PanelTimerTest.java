@@ -116,6 +116,8 @@ public class PanelTimerTest {
                             case "duplicateId": proj.put("timer_id",table.get("g-400").getString("timer_id"));break;
                             case "alias": proj.put("alias_name","synthetic-other");break;
                             case "time": proj.put("time","05:27");break;
+                            case "firstTime": if("g-401".equals(e.getKey()))proj.put("time","05:27");break;
+                            case "missingAlias": if("g-401".equals(e.getKey()))proj.remove("alias_name");break;
                             case "days": proj.put("loops","0001100");break;
                             case "timezone": proj.put("timezone_id","UTC");break;
                             case "date": proj.put("date","20310103");break;
@@ -132,6 +134,7 @@ public class PanelTimerTest {
                 }
                 if("partial".equals(fault))rows.put(JSONObject.NULL);
                 if("extra".equals(fault))rows.put(projected(row("independent","00000000","0000010","11:30",true,1,990,false)));
+                if("extraSameTime".equals(fault))rows.put(projected(row("independent","00000000","0110000","08:10",true,1,990,false)));
                 return timed(rows,true);
             }
             if("GET".equals(method)){
@@ -221,6 +224,77 @@ public class PanelTimerTest {
     }
     static ScheduleBook syntheticMirroredBook(boolean mismatch)throws Exception{
         Mock m=seeded(true);if(mismatch)m.fault="category";return m.open();
+    }
+    static ScheduleBook twoPairDisplayFixture(String discrepancy)throws Exception{
+        Mock m=seeded(true);
+        m.table.put("g-402",row(OTHER+"-OFF","00000000",FRIDAY,"11:45",false,1,m.next++,false));
+        m.table.put("g-403",row(OTHER+"-ON","00000000",FRIDAY,"10:25",true,1,m.next++,false));
+        if(discrepancy.startsWith("externalAppEdit")){
+            m.table.get("g-401").put("time","08:11").put("alias_name","").put("is_app_push",true);
+            if(discrepancy.endsWith("MissingPush"))m.table.get("g-401").remove("is_app_push");
+            if(discrepancy.endsWith("MalformedPush"))m.table.get("g-401").put("is_app_push","true");
+            m.fault="missingAlias";
+        }else m.fault=discrepancy;
+        return m.open();
+    }
+    @Test public void verifiedSecondPairWriteDoesNotMisclassifyBothStartsAsExtra()throws Exception{
+        Mock m=seeded(true);ScheduleBook before=m.open();m.resetTrace();
+        ScheduleBook four=m.apply(before,TimerEditor.Change.SAVE,null,week(OTHER,FRIDAY,"10:25","11:45"));
+        assertEquals(List.of("create false","create true"),m.writes);
+        assertEquals(4,four.rules.size());assertTrue(TimerEditor.exactWriteView(four));
+        assertFalse("v0.31's two-row-only presentation predicate explains the warning",TimerEditor.exactMirrorShown(four));
+        ScheduleDisplayCheck check=ScheduleDisplayCheck.inspect(four);assertEquals("",check.title);assertTrue(check.rows.isEmpty());
+    }
+    @Test public void changingTimeAloneKeepsPairButLostAliasSplitsAndOldInventoryBlocks()throws Exception{
+        Mock m=seeded(true);ScheduleBook old=m.open();m.resetTrace();
+        m.table.get("g-401").put("time","08:11");ScheduleBook moved=m.open();
+        assertTrue(TimerEditor.ordered(TimerEditor.pairFor(moved,TimerEditor.find(moved,"g-401"))));
+        assertTrue(VerifiedScheduleWriter.offered(m.history,moved));
+        m.table.get("g-401").put("alias_name","different-on");ScheduleBook renamed=m.open();
+        assertTrue(TimerEditor.exactWriteView(renamed));
+        assertNull(TimerEditor.pairFor(renamed,TimerEditor.find(renamed,"g-401")));
+        assertFalse(VerifiedScheduleWriter.offered(m.history,renamed));assertTrue(m.writes.isEmpty());
+        assertFalse(ScheduleEvidence.known(old).equals(ScheduleEvidence.known(renamed)));
+    }
+    @Test public void displayWarningsDoNotSuppressUnverifiedMatchesAtSameTimeOrWithStaleEnvelope()throws Exception{
+        ScheduleBook sameHour=twoPairDisplayFixture("extraSameTime");
+        assertEquals(ScheduleDisplayCheck.UNMATCHED,ScheduleDisplayCheck.inspect(sameHour).title);
+        assertTrue(ScheduleDisplayCheck.inspect(sameHour).rows.isEmpty());
+        ScheduleBook stale=twoPairDisplayFixture("stale");
+        assertTrue(TimerEditor.exactWriteView(stale));assertFalse(TimerEditor.comparableAtReceipt(stale));
+        assertEquals(ScheduleDisplayCheck.INCOMPLETE,ScheduleDisplayCheck.inspect(stale).title);
+    }
+    @Test public void missingBackgroundAliasBlocksEveryWriteWithoutUnpairingOtherwiseIntactClassicRows()throws Exception{
+        Mock m=seeded(true);
+        m.table.put("g-402",row(OTHER+"-OFF","00000000",FRIDAY,"11:45",false,1,m.next++,false));
+        m.table.put("g-403",row(OTHER+"-ON","00000000",FRIDAY,"10:25",true,1,m.next++,false));
+        m.open();m.resetTrace();m.table.get("g-401").put("time","08:11");m.fault="missingAlias";
+        ScheduleBook current=m.open();
+        ScheduleBook.Rule visible=TimerEditor.find(current,"g-401"),readback=TimerEditor.find(current.legacyProjection,visible.timerId);
+        assertEquals("08:11",ScheduleBook.time(visible.clock));assertEquals(visible.clock,readback.clock);
+        assertTrue(readback.name.isEmpty());assertTrue(TimerEditor.ordered(TimerEditor.pairFor(current,visible)));
+        assertFalse(TimerEditor.exactWriteView(current));assertFalse(VerifiedScheduleWriter.offered(m.history,current));
+        blocked(m,current,TimerEditor.Change.DISABLE,"g-403",null);assertTrue(m.writes.isEmpty());
+        assertEquals(ScheduleDisplayCheck.UNIDENTIFIED,ScheduleDisplayCheck.inspect(current).title);
+        // Classic reports the start alias empty and app-push true; v2 omits the start alias.
+        // Neither the old inventory nor a nearby time can establish a current pair.
+        m.table.get("g-401").put("alias_name","").put("is_app_push",true);ScheduleBook both=m.open();
+        assertTrue(TimerEditor.find(both,"g-401").appPush);
+        assertNull(TimerEditor.pairFor(both,TimerEditor.find(both,"g-401")));
+        assertNotNull(TimerEditor.pairFor(both,TimerEditor.find(both,"g-403")));
+        assertFalse(VerifiedScheduleWriter.offered(m.history,both));assertTrue(m.writes.isEmpty());
+    }
+    @Test public void notificationDisplayDistinguishesRealBooleanFromMissingOrMalformed()throws Exception{
+        for(String suffix:List.of("","MissingPush","MalformedPush")){
+            ScheduleBook book=twoPairDisplayFixture("externalAppEdit"+suffix);
+            ScheduleBook.Rule row=TimerEditor.find(book,"g-401");
+            assertEquals(suffix,suffix.isEmpty()?Boolean.TRUE:null,row.appPushReported);
+            assertTrue(row.appPush);assertFalse(TimerEditor.exactWriteView(book));
+            String msg=ScheduleDisplayCheck.unpairedPushMessage(row);
+            assertEquals(suffix,suffix.isEmpty(),msg.contains("התראת האפליקציה פעילה"));
+            assertEquals(suffix,!suffix.isEmpty(),msg.contains("לא התקבל מ־Tuya דיווח תקין"));
+            assertTrue(msg.contains("האפליקציה לא שינתה את ההגדרה"));
+        }
     }
     private static Exception blocked(Mock m,ScheduleBook b,TimerEditor.Change c,String group,TimerEditor.Plan p)throws Exception{
         try{m.apply(b,c,group,p);fail("Expected write sequence to stop");return null;}catch(IOException e){return e;}
