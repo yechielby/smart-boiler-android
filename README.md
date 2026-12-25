@@ -1,4 +1,4 @@
-# הדוד שלי · 0.34
+# הדוד שלי · 0.35
 
 [מדריך מהיר בעברית](GUIDE.he.md)
 
@@ -31,7 +31,7 @@
 3. בחרו שעת הדלקה ושעת כיבוי. הכיבוי חייב להיות באותו יום, לא יאוחר מ־23:57. נדרשות לפחות 4 דקות חימום (או זמן ההמתנה שהגדרתם, אם הוא ארוך יותר), ולפחות 5 דקות עד המועד הקרוב.
 4. לחצו ״שמירה״ ואשרו. האפליקציה שולחת בקשת שמירה אחת וקוראת את הרשימה כדי לאשר שההדלקה ושני הכיבויים נשמרו. אם לא התקבל אישור, היא מנסה להשבית את התזמון ואומרת זאת.
 
-תזמוני חימום לא יכולים להיפגש, כי הכיבוי של אחד יקטע את השני. צריך להשאיר לפחות 3 דקות ביניהם. אי אפשר למחוק, להשבית או לערוך תזמון בזמן שהוא מחמם; כבו קודם את הדוד. אם שינו את הכיבוי ב־Smart Life, יופיע ״אין כיבוי גיבוי״. תזמון שנוצר מחוץ לאפליקציה בצורה שאינה מוכרת מוצג לקריאה בלבד.
+תזמוני חימום לא יכולים להיפגש, כי הכיבוי של אחד יקטע את השני. צריך להשאיר לפחות 3 דקות ביניהם. אי אפשר למחוק, להשבית או לערוך תזמון בזמן שהוא מחמם; כבו קודם את הדוד. גם כיבוי נפרד שהדלקה אחרת תלויה בו אי אפשר להזיז, להשבית או למחוק לפני שמטפלים בהדלקה. אם שינו את הכיבוי ב־Smart Life, יופיע ״אין כיבוי גיבוי״. תזמון שנוצר מחוץ לאפליקציה בצורה שאינה מוכרת מוצג לקריאה בלבד.
 
 **תזמונים מגרסה 0.32 ומטה** ממשיכים לפעול ומסומנים ״תזמון בשיטה הישנה״. ״המרה לתזמון אחד״ שומרת ומאמתת קודם את התזמון החדש, ורק אז מוחקת את ההדלקה הישנה ואחריה את הכיבוי הישן. ההמרה אפשרית רק כשהמתג מדווח ככבוי. הדלקה ישנה אפשר להשבית, אבל לא להפעיל מחדש.
 
@@ -47,7 +47,7 @@
 
 ## התקנה ובדיקה ראשונה
 
-- אם קובץ ההתקנה של 0.34 חתום באותו מפתח כמו הגרסה שמותקנת אצלכם, אפשר לעדכן בלי להסיר דבר. אם החתימה שונה, ודאו שיש לכם גישה ל־Access ID, ל־Access Secret ול־Device ID לפני הסרתה. הסרה מוחקת פרטים מקומיים, אבל לא תזמונים שכבר נשמרו ב־Tuya. אל תשלחו את ה־Access Secret בהודעה.
+- אם קובץ ההתקנה של 0.35 חתום באותו מפתח כמו הגרסה שמותקנת אצלכם, אפשר לעדכן בלי להסיר דבר. אם החתימה שונה, ודאו שיש לכם גישה ל־Access ID, ל־Access Secret ול־Device ID לפני הסרתה. הסרה מוחקת פרטים מקומיים, אבל לא תזמונים שכבר נשמרו ב־Tuya. אל תשלחו את ה־Access Secret בהודעה.
 - בהתקנה חדשה האפליקציה נפתחת במצב הדגמה. אחרי הזנת הפרטים כבו את ההדגמה, רעננו את מצב המתג והשוו אותו למתג הפיזי. פתחו גם את רשימת התזמונים ובדקו שאין פקודות לא צפויות.
 - הדליקו מהמסך הראשי לכמה דקות, הישארו ליד המתג, וודאו שהוא נכבה בסוף הספירה. לאחר מכן נסו תזמון חד־פעמי של 5 דקות, לפחות 10 דקות מראש, והישארו ליד המתג גם בהדלקה וגם בכיבוי. אם הכיבוי לא התרחש, כבו במתג הפיזי ואל תסתמכו על תזמונים. אל תבדקו בכוונה תקלת אינטרנט על דוד מחובר.
 
@@ -78,7 +78,7 @@
 
 **Schedules.** Every scheduled start has two independent cutoffs, saved with it as one Tuya timer group. The ON task carries `switch=true` and `countdown_1=<seconds>`, so the switch counts down by itself. A second task in the same group sends a plain `switch=false` two minutes after the countdown ends. Tuya creates, changes, disables and deletes the group as a whole, so the cutoffs cannot be separated by the app. The backup comes after the countdown because an earlier OFF would leave the countdown running.
 
-The app saves a heating schedule only when the switch reports `relay_status=off`, meaning it stays off when power returns. A button on the schedules screen sets that. OFF-only schedules are a single `switch=false`. Choose weekly days or a one-off date in Israel time; the window must end by 23:57 on the same day. Saving is one write between two list reads. If the list does not confirm the start and both cutoffs, the app tries to disable the group and says so. Heating windows may not meet, backup included. A schedule cannot be changed while it is heating unless the switch reports OFF.
+The app saves a heating schedule only when the switch reports `relay_status=off`, meaning it stays off when power returns. A button on the schedules screen sets that. OFF-only schedules are a single `switch=false`. Choose weekly days or a one-off date in Israel time; the window must end by 23:57 on the same day. Saving is one write between two list reads. If the list does not confirm the start and both cutoffs, the app tries to disable the group and says so. Heating windows may not meet, backup included. A schedule cannot be changed while it is heating unless the switch reports OFF. A standalone OFF cannot be moved, disabled or deleted while it is the first OFF to follow a start that has no cutoffs of its own.
 
 Heating schedules can be saved only after one manual start has shown that this switch accepts ON and its countdown in one message. Timers the app does not understand are read-only. Pairs saved by 0.32 or older keep working, are marked as old, and can be converted: the new timer is saved and confirmed first, then the old ON is deleted, then the old OFF.
 

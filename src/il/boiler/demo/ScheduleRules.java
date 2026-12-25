@@ -57,22 +57,35 @@ final class ScheduleRules {
             found.start.isAfter(on.start) ? found : null;
     }
 
-    /** True when an active old-style ON relies on this OFF and has no other. */
-    static boolean isNeededOff(Schedule off, List<Schedule> rows) {
+    /**
+     * True when this OFF is the first one to follow a start that has no cutoffs of its own. Such a start
+     * may come from an old pair or from Smart Life, and its OFF may be on the following day.
+     */
+    static boolean isNeededOff(Schedule off, List<Schedule> rows, Instant now) {
+        if (!off.enabled || !Boolean.FALSE.equals(off.on)) return false;
         for (Schedule on : rows) {
-            if (!on.enabled || !on.needsSeparateOff() || !cutsOff(off, on)) continue;
-            boolean another = false;
-            for (Schedule row : rows) another |= !row.id.equals(off.id) && cutsOff(row, on);
-            if (!another) return true;
+            // A command this app does not know might turn the switch ON.
+            if (!on.enabled || on.backedUp || Boolean.FALSE.equals(on.on)) continue;
+            LocalDate day = off.date != null ? off.date : on.date;
+            Instant from = (day == null ? now : day.atStartOfDay(Schedule.ISRAEL).toInstant()).minus(Duration.ofDays(1));
+            for (Instant start : on.starts(from, from.plus(Duration.ofDays(9)))) {
+                Instant mine = firstOff(Collections.singletonList(off), "", start);
+                if (mine == null || mine.isBefore(now)) continue;
+                Instant other = firstOff(rows, off.id, start);
+                if (other == null || mine.isBefore(other)) return true;
+            }
         }
         return false;
     }
 
-    private static boolean cutsOff(Schedule off, Schedule on) {
-        if (!off.enabled || !Boolean.FALSE.equals(off.on) || !off.start.isAfter(on.start)) return false;
-        if (on.date != null) return off.fires(on.date);
-        if (off.date != null) return false;
-        for (int i = 0; i < 7; i++) if (on.days.charAt(i) == '1' && off.days.charAt(i) != '1') return false;
-        return true;
+    /** The first active OFF in the day after a start, or null. */
+    private static Instant firstOff(List<Schedule> rows, String except, Instant start) {
+        Instant first = null;
+        for (Schedule row : rows) {
+            if (!row.enabled || !Boolean.FALSE.equals(row.on) || row.id.equals(except)) continue;
+            for (Instant at : row.starts(start.plusMillis(1), start.plus(Duration.ofDays(1))))
+                if (first == null || at.isBefore(first)) first = at;
+        }
+        return first;
     }
 }

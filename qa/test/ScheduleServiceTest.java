@@ -159,6 +159,23 @@ public class ScheduleServiceTest {
         assertTrue(refused(() -> service.setEnabled(off, false)).contains("תלויה"));
         assertTrue(tuya.writes.isEmpty());
     }
+    @Test public void neededOffCannotBeMovedToAnotherTimeOrDay() throws Exception {
+        oldPair();
+        Schedule off = rows().get(1);
+        for (Schedule plan : new Schedule[]{Schedule.offOnly(LocalTime.of(5, 30), "1000000", null),
+            Schedule.offOnly(LocalTime.of(7, 0), "0100000", null), Schedule.offOnly(LocalTime.of(7, 0), null, LocalDate.of(2027, 1, 24))})
+            assertTrue(refused(() -> service.save(off, plan, 4)).contains("תלויה"));
+        assertTrue(tuya.writes.isEmpty());
+    }
+    @Test public void neededOffIsRecognisedAcrossMidnightAndWhenDaysAreSplit() throws Exception {
+        tuya.add("night", "23:00", "1000000", true, 0, 1);
+        tuya.add("night off", "01:00", "0100000", false, 0, 1);
+        tuya.add("two days", "06:00", "0011000", true, 0, 1);
+        tuya.add("first off", "07:00", "0010000", false, 0, 1);
+        tuya.add("second off", "07:30", "0001000", false, 0, 1);
+        for (Schedule row : rows()) if (!row.heats()) assertTrue(row.name, refused(() -> service.delete(row)).contains("תלויה"));
+        assertTrue(tuya.writes.isEmpty());
+    }
     @Test public void offIsNotRemovedWhileTheSwitchReportsOn() throws Exception {
         tuya.add("x", "22:00", "1111111", false, 0, 1);
         tuya.relay = true;
@@ -185,6 +202,53 @@ public class ScheduleServiceTest {
         refused(() -> service.convert(old.get(0), old.get(1), Schedule.heating(old.get(0).start, old.get(1).start, old.get(0).days, null), 4));
         assertEquals(3, rows().size());
         for (Schedule row : rows()) assertEquals(!row.name.startsWith("Boiler"), row.enabled);
+    }
+    @Test public void anOffThatNothingNeedsCanStillBeEdited() throws Exception {
+        String id = tuya.add("x", "22:00", "1111111", false, 0, 1);
+        tuya.heating("06:00", "1111111", 600, 1);
+        Schedule plan = Schedule.offOnly(LocalTime.of(21, 0), "1111111", null);
+        assertTrue(plan.sameCommand(service.save(tuya.open().list().find(id), plan, 4).find(id)));
+        tuya.relay = true; // Now it might be the only OFF that heating started by hand is waiting for.
+        refused(() -> service.save(tuya.open().list().find(id), Schedule.offOnly(LocalTime.of(20, 0), "1111111", null), 4));
+        assertEquals(1, tuya.writes.size());
+    }
+    @Test public void anOutdatedRowIsNeverChanged() throws Exception {
+        oldPair();
+        String id = tuya.heating("12:00", "0000010", 600, 1);
+        Schedule shown = tuya.open().list().find(id), on = rows().get(0);
+        tuya.groups.get(id).get(0).put("time", "12:20"); // Smart Life moved the backup.
+        tuya.groups.get(on.id).get(0).put("status", 0);
+        for (Schedule row : new Schedule[]{shown, on}) {
+            assertTrue(refused(() -> service.delete(row)).contains("השתנה"));
+            assertTrue(refused(() -> service.setEnabled(row, false)).contains("השתנה"));
+            assertTrue(refused(() -> service.save(row, MORNING, 4)).contains("השתנה"));
+        }
+        assertTrue(tuya.writes.isEmpty());
+    }
+    @Test public void unreadableRowsBlockChangesToAnOff() throws Exception {
+        String id = tuya.add("x", "22:00", "1111111", false, 0, 1);
+        tuya.groups.get(tuya.add("odd", "06:00", "1111111", true, 0, 1)).get(0).put("timezone_id", "Elsewhere");
+        assertTrue(refused(() -> service.delete(tuya.open().list().find(id))).contains("לקרוא"));
+        assertTrue(tuya.writes.isEmpty());
+    }
+    /** Whichever request is lost, every start still on Tuya keeps a cutoff. */
+    @Test public void conversionInterruptedAnywhereLeavesNoStartWithoutACutoff() throws Exception {
+        for (String method : new String[]{"POST", "DELETE"}) for (boolean arrives : new boolean[]{true, false}) {
+            tuya.groups.clear();
+            tuya.loseReply.clear(); tuya.loseRequest.clear();
+            oldPair();
+            List<Schedule> old = rows();
+            Schedule plan = Schedule.heating(old.get(0).start, old.get(1).start, old.get(0).days, null);
+            (arrives ? tuya.loseReply : tuya.loseRequest).add(method);
+            try { service.convert(old.get(0), old.get(1), plan, 4); } catch (Exception stopped) { /* The list below is what matters. */ }
+            boolean oldOn = false, oldOff = false;
+            for (Schedule row : rows()) {
+                if (row.needsSeparateOff()) oldOn = true;
+                else if (row.heats()) assertTrue(row.backedUp);
+                else oldOff = true;
+            }
+            assertTrue(method + arrives, !oldOn || oldOff);
+        }
     }
     @Test public void conversionWaitsUntilTheSwitchIsOff() throws Exception {
         oldPair();

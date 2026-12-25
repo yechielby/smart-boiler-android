@@ -149,9 +149,36 @@ public class ScheduleTest {
         Schedule stranger = old("3", "", "07:00", "1000000", false);
         assertSame(off, ScheduleRules.oldPartner(on, Arrays.asList(on, stranger, off)));
         assertNull(ScheduleRules.oldPartner(on, Arrays.asList(on, stranger)));
-        assertTrue(ScheduleRules.isNeededOff(off, Arrays.asList(on, off)));
-        assertFalse(ScheduleRules.isNeededOff(off, Arrays.asList(on, off, stranger)));
-        assertFalse(ScheduleRules.isNeededOff(off, Arrays.asList(off, withId(heat("06:00", "08:00", "1000000"), "4", "x"))));
+        assertTrue(ScheduleRules.isNeededOff(off, Arrays.asList(on, off), NOW));
+        assertFalse(ScheduleRules.isNeededOff(off, Arrays.asList(on, off, stranger), NOW));
+        assertFalse(ScheduleRules.isNeededOff(off, Arrays.asList(off, withId(heat("06:00", "08:00", "1000000"), "4", "x")), NOW));
+    }
+    private static boolean needed(Schedule off, Schedule... others) {
+        List<Schedule> rows = new ArrayList<>(Arrays.asList(others));
+        rows.add(off);
+        return ScheduleRules.isNeededOff(off, rows, NOW);
+    }
+    private static Schedule once(String id, String time, LocalDate day, boolean on) {
+        return new Schedule(id, id, t(time), null, day, on, 0, false, true, true);
+    }
+    @Test public void neededOffIsTheFirstOneAfterAStart() {
+        Schedule on = old("on", "", "06:00", "0000010", true), first = old("a", "", "07:00", "0000010", false), later = old("b", "", "09:00", "0000010", false);
+        assertTrue(needed(first, on, later)); // Without it the boiler would heat two more hours.
+        assertFalse(needed(later, on, first));
+        assertFalse(needed(old("c", "", "05:00", "0000010", false), on, first));
+        assertFalse(needed(first));
+    }
+    @Test public void neededOffCoversOneOffsRunningHeatingAndUnknownCommands() {
+        LocalDate far = LocalDate.of(2027, 5, 5), today = LocalDate.of(2027, 1, 21);
+        assertTrue(needed(once("off", "09:00", far, false), once("on", "08:00", far, true)));
+        assertTrue(needed(old("off", "", "09:00", "1111111", false), once("on", "08:00", far, true)));
+        assertTrue(needed(once("off", "09:00", far, false), old("on", "", "08:00", "1111111", true)));
+        assertTrue(needed(once("off", "05:30", today, false), once("on", "04:30", today, true))); // Already heating.
+        assertFalse(needed(once("off", "04:45", today, false), once("on", "04:30", today, true))); // Already over.
+        Schedule unknown = new Schedule("u", "", t("06:00"), "1111111", null, null, 0, false, true, false);
+        assertTrue(needed(old("off", "", "07:00", "1111111", false), unknown));
+        Schedule countdownOnly = new Schedule("c", "", t("06:00"), "1111111", null, true, 600, false, true, true);
+        assertTrue(needed(old("off", "", "07:00", "1111111", false), countdownOnly));
     }
     @Test public void logKeepsSwitchReportsApartFromTimerEvents() throws Exception {
         JSONArray rows = new JSONArray()
