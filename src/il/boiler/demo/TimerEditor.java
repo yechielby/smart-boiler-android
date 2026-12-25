@@ -8,34 +8,10 @@ import org.json.*;
 
 /** A conservative transaction over independent Tuya timers, never an execution guarantee. */
 final class TimerEditor {
-    static final String RISK="Tuya שולחת כל פקודה בנפרד. אם ההדלקה תצליח והכיבוי לא יגיע, הדוד עלול להישאר דולק. אין כאן כיבוי גיבוי עצמאי. במקרה תקלה כבו במתג הפיזי; אפשר לנסות גם דרך Smart Life אם המתג מחובר.";
+    static final String RISK="השרת שולח הדלקה וכיבוי בנפרד. אם הכיבוי לא יגיע, הדוד עלול להישאר דולק. אין כיבוי גיבוי עצמאי. במקרה של ספק כבו במתג הפיזי.";
     static final Duration LEAD=Duration.ofMinutes(5);
     static final String LEAD_TEXT="למועד הקרוב נותרו פחות מ־5 דקות. בחרו שעה מאוחרת יותר; Tuya עלולה לדלג על פקודה שנשמרה ברגע האחרון.";
     static class Blocked extends IOException {Blocked(String message){super(message);}}
-    static final class PairFailure extends Blocked {
-        PairFailure(String stage,Exception cause){super(stage+failureDetail(cause));initCause(cause);}
-    }
-    private static String failureDetail(Exception cause){
-        if(cause instanceof Blocked)return "\n"+cause.getMessage();
-        if(cause instanceof TuyaClient.TuyaError)return "\nTuya לא אישרה את הבקשה (קוד "+((TuyaClient.TuyaError)cause).code+").";
-        return "";
-    }
-    static String observedPair(Plan plan,ScheduleBook book){
-        if(book==null||book.partial)return "לא התקבלה רשימה מלאה. ייתכן שהדלקה נשמרה. בדקו ב־Smart Life לפני ניסיון נוסף.";
-        return "קריאה חוזרת: כיבוי "+observedPart(plan.off,book)+"; הדלקה "+observedPart(plan.on,book)+". בדקו גם ב־Smart Life לפני ניסיון נוסף.";
-    }
-    private static String observedPart(Spec spec,ScheduleBook book){
-        int matches=0;Boolean on=null;
-        for(ScheduleBook.Rule row:book.rules)if(spec.matches(row)){matches++;on=row.enabled;}
-        return matches==0?"תואם לא נמצא":matches>1?"תואם מופיע יותר מפעם אחת":Boolean.TRUE.equals(on)?"תואם נמצא פעיל":Boolean.FALSE.equals(on)?"תואם נמצא מושבת":"תואם נמצא, מצבו לא ידוע";
-    }
-    interface Server {
-        ScheduleBook schedules() throws Exception;
-        String create(Spec spec) throws Exception;
-        void modify(String id,Spec spec) throws Exception;
-        void enable(String id,boolean on) throws Exception;
-        void delete(String id) throws Exception;
-    }
     enum Change { SAVE, COMPLETE_PAIR, ENABLE, DISABLE, DELETE }
     static final class Spec {
         final String alias, mask;
@@ -101,24 +77,86 @@ final class TimerEditor {
         }
         return on!=null&&off!=null?new Rows(on,off):null;
     }
+    static final String MIRROR_UNVERIFIED="נתוני התזמונים לא ברורים או ששתי הרשימות אינן תואמות. רעננו ובדקו את רשימת התזמונים לפני ניסיון נוסף.";
+    static final String FAILURE="ייתכן שההדלקה פעילה או מושבתת, ושהכיבוי נשאר בשעה הישנה, עבר לשעה החדשה או לא אומת. בדקו את שתי השורות ואת מצבן לפני ניסיון נוסף. אם יש ספק שהדוד דולק, השתמשו בכיבוי חירום באפליקציה או כבו במתג הפיזי.";
+    static String mutationFailure(Exception e,boolean attempted){
+        String reason=e instanceof Blocked?e.getMessage():e instanceof TuyaClient.TuyaError?
+            "Tuya לא אישרה את הבקשה (קוד "+((TuyaClient.TuyaError)e).code+").":attempted?"לא התקבל אישור מלא מהשרת. לא נשלחה פקודת תזמון נוספת.":MIRROR_UNVERIFIED;
+        return reason+"\n\n"+(attempted?FAILURE:"לא נשלחה בקשה לשנות תזמון.");
+    }
     static String editBlocker(ScheduleBook book,ScheduleBook.Rule row,Rows pair){
-        if(book.partial)return "רשימת התזמונים של Smart Life חלקית. אפשר לרענן את הרשימה.";
-        if(!book.panelWritable)return "רשימת התזמונים של Smart Life אינה זמינה לשינוי כאן.";
-        if(!row.ready()||!row.editable||row.enabled==null||!validId(row.id))
-            return "לא התקבלו מספיק פרטים כדי לערוך את השורה כאן. בדקו אותה ב־Smart Life.";
-        if(row.appPush||pair!=null&&(pair.on.appPush||pair.off.appPush)){
-            String member=pair==null?"של התזמון":pair.on.appPush&&pair.off.appPush?"של ההדלקה והכיבוי":pair.on.appPush?"של ההדלקה":"של הכיבוי";
-            return "לא ניתן לוודא שהעריכה תשמור על ההתראות "+member+". ערכו ב־Smart Life.";
-        }
-        if(!ScheduleBook.ISRAEL.equals(row.zone))return "התזמון באזור זמן אחר. ערכו ב־Smart Life.";
+        if(!exactWriteView(book))return MIRROR_UNVERIFIED;
+        if(row==null||!sameChild(row,find(book,row.id))||row.appPush)return MIRROR_UNVERIFIED;
         if(pair!=null&&Boolean.FALSE.equals(row.on))return "לעריכת הזוג, פתחו את שורת ההדלקה.";
-        if(pair==null&&Boolean.TRUE.equals(row.on))return "ההדלקה אינה חלק מזוג מזוהה. ערכו ב־Smart Life.";
-        if(pair!=null&&!Boolean.TRUE.equals(pair.off.enabled)||pair==null&&!Boolean.TRUE.equals(row.enabled))
-            return "הכיבוי מושבת. ערכו ב־Smart Life כדי לא להפעיל אותו בטעות.";
-        if(pair==null&&(prefix(row)==null||!row.name.endsWith("-OFF")))return "ערכו ב־Smart Life כדי לשמור על פרטי השורה.";
-        try{protectOff(book,excluded(pair==null?null:pair.on,pair==null?row:pair.off));}
-        catch(Blocked e){return e.getMessage();}
+        if(Boolean.TRUE.equals(row.on)&&!editablePair(pair))return "לא נמצא כיבוי פעיל אחרי ההדלקה. בדקו את רשימת התזמונים.";
+        if(Boolean.FALSE.equals(row.on)&&(!Boolean.TRUE.equals(row.enabled)||prefix(row)==null||!row.name.endsWith("-OFF")))return "לא ניתן לערוך את הכיבוי הזה כאן. בדקו את רשימת התזמונים.";
         return "";
+    }
+    static boolean sameChild(ScheduleBook.Rule a,ScheduleBook.Rule b){return same(a,b)&&a.timerId.equals(b.timerId);}
+    private static boolean matchedProjection(ScheduleBook.Rule classic,ScheduleBook.Rule v2){
+        return v2!=null&&v2.ready()&&classic.timerId.equals(v2.id)&&classic.name.equals(v2.name)&&classic.enabled.equals(v2.enabled)&&
+            classic.on.equals(v2.on)&&classic.clock.equals(v2.clock)&&classic.zone.equals(v2.zone)&&
+            Objects.equals(classic.mask,v2.mask)&&Objects.equals(classic.oneDay,v2.oneDay);
+    }
+    private static Rows mirroredPair(ScheduleBook book,ScheduleBook.Rule row){
+        ScheduleBook other=book==null?null:book.legacyProjection;
+        if(row==null||other==null||book.partial||other.partial||!book.panelWritable||!book.exactProjectionShape||!other.exactProjectionShape||
+            book.rules.size()!=2||other.rules.size()!=2||!Boolean.TRUE.equals(row.on))return null;
+        Rows pair=pairFor(book,row);
+        if(pair==null||!sameChild(pair.on,row)||pair.on.appPush||pair.off.appPush||!Boolean.TRUE.equals(pair.off.enabled)||
+            pair.on.mask==null||pair.off.mask==null||pair.on.oneDay!=null||pair.off.oneDay!=null||
+            pair.on.timerId.equals(pair.off.timerId))return null;
+        return matchedProjection(pair.on,find(other,pair.on.timerId))&&matchedProjection(pair.off,find(other,pair.off.timerId))?pair:null;
+    }
+    static Rows mirrorEditCandidate(ScheduleBook book,ScheduleBook.Rule row){
+        Rows pair=book==null?null:pairFor(book,row);
+        return row!=null&&Boolean.TRUE.equals(row.on)&&editablePair(pair)&&editBlocker(book,row,pair).isEmpty()?pair:null;
+    }
+    static boolean exactMirrorShown(ScheduleBook book){
+        return comparableAtReceipt(book)&&book.rules.stream().anyMatch(row->mirroredPair(book,row)!=null);
+    }
+    static boolean exactWriteView(ScheduleBook book){
+        if(book==null||book.partial||!book.panelWritable||!book.mutationShape||book.legacyProjection==null)return false;
+        ScheduleBook other=book.legacyProjection;
+        if(other.partial||!other.mutationShape||book.rules.size()!=other.rules.size())return false;
+        for(ScheduleBook.Rule row:book.rules){
+            if(!row.editable||!row.ready()||row.appPush||row.enabled==null||!
+                matchedProjection(row,find(other,row.timerId)))return false;
+        }
+        return true;
+    }
+    static ScheduleBook validationView(ScheduleBook book){
+        // Once both raw feeds are matched row-for-row, compare each timer only once.
+        return new ScheduleBook(book.rules,book.partial,book.panelWritable,true,null);
+    }
+    static List<String> validateMirrorDraft(Plan plan,ScheduleBook book,ScheduleBook.Rule on,ScheduleBook.Rule off,Instant now,int min){
+        Rows pair=mirrorEditCandidate(book,on);
+        if(pair==null||!sameChild(pair.off,off))return Collections.singletonList(MIRROR_UNVERIFIED);
+        return validate(plan,validationView(book),excluded(pair.on,pair.off),now,min);
+    }
+    private static boolean freshReply(long time,long received){return time>0&&time>=received-20_000L&&time<=received+3_000L;}
+    private static boolean comparableAtReceipt(ScheduleBook book){
+        if(book==null||book.legacyProjection==null)return false;
+        ScheduleBook other=book.legacyProjection;
+        return freshReply(book.replyTime,book.replyReceivedAt)&&freshReply(other.replyTime,other.replyReceivedAt)&&
+            Math.abs(book.replyTime-other.replyTime)<=8_000L;
+    }
+    static boolean writeEvidence(ScheduleBook book,long notBefore,long after,ScheduleBook previous){
+        if(!exactWriteView(book)||!comparableAtReceipt(book))return false;
+        long now=System.currentTimeMillis(),a=book.replyTime,b=book.legacyProjection.replyTime;
+        return freshReply(a,now)&&freshReply(b,now)&&a>=notBefore&&b>=notBefore&&a>after&&b>after&&
+            (previous==null||a>previous.replyTime&&b>previous.legacyProjection.replyTime);
+    }
+    static Plan planFor(Rows pair){return new Plan(prefix(pair.on),pair.on.mask,pair.on.oneDay,pair.on.clock,pair.off.clock,true);}
+    static boolean editablePair(Rows pair){
+        // A paused, exactly identified pair can be repaired without activating it, even
+        // when a prior edit left the two schedules on different days or in the wrong order.
+        return pair!=null&&Boolean.TRUE.equals(pair.off.enabled)&&(ordered(pair)||
+            Boolean.FALSE.equals(pair.on.enabled)&&(pair.on.oneDay==null)==(pair.off.oneDay==null));
+    }
+    static boolean ordered(Rows pair){
+        return pair!=null&&Boolean.TRUE.equals(pair.off.enabled)&&Objects.equals(pair.on.mask,pair.off.mask)&&
+            Objects.equals(pair.on.oneDay,pair.off.oneDay)&&pair.off.clock.isAfter(pair.on.clock);
     }
     static boolean same(ScheduleBook.Rule a,ScheduleBook.Rule b){
         return a!=null&&b!=null&&a.id.equals(b.id)&&a.name.equals(b.name)&&Objects.equals(a.clock,b.clock)&&
@@ -129,23 +167,6 @@ final class TimerEditor {
         ScheduleBook.Rule found=null;
         for(ScheduleBook.Rule x:book.rules)if(x.id.equals(id)){if(found!=null)return null;found=x;}
         return found;
-    }
-    private static boolean absent(ScheduleBook book,String id){
-        return !book.partial&&book.rules.stream().noneMatch(row->row.id.equals(id));
-    }
-    private static ScheduleBook.Rule current(ScheduleBook book,ScheduleBook.Rule expected)throws Blocked {
-        ScheduleBook.Rule row=find(book,expected.id);
-        if(!same(row,expected)||!row.timerId.equals(expected.timerId))throw new Blocked("התזמון השתנה ב־Tuya. בדקו את הרשימה לפני פעולה נוספת.");
-        return row;
-    }
-    private static void confirmed(ScheduleBook book,String id,Spec spec,boolean enable)throws IOException {
-        ScheduleBook.Rule row=find(book,id);
-        if(book.partial||!spec.matches(row)||!row.editable||!Boolean.valueOf(enable).equals(row.enabled))throw new IOException("Timer not confirmed");
-    }
-    private static void confirmedState(ScheduleBook book,ScheduleBook.Rule expected,boolean enable)throws IOException {
-        ScheduleBook.Rule row=find(book,expected.id);
-        ScheduleBook.Rule changed=new ScheduleBook.Rule(expected.id,expected.name,expected.mask,expected.zone,expected.clock,expected.oneDay,expected.on,enable,expected.editable,expected.appPush,expected.timerId);
-        if(book.partial||!same(changed,row))throw new IOException("Timer state not confirmed");
     }
     static List<String> validate(Plan plan,ScheduleBook book,Set<String> skip,Instant now,int minutes){
         LinkedHashSet<String> problems=new LinkedHashSet<>();
@@ -173,14 +194,20 @@ final class TimerEditor {
             if(Boolean.TRUE.equals(other.enabled)&&other.ready()&&conflict(on,off,other,now,min))
                 problems.add("התזמון קרוב לכיבוי מרשימת התזמונים הישנה. בדקו את הכיבוי הישן לפני שמירה.");
         }
-        if(on!=null)for(ScheduleBook.Rule other:book.rules){
-            if(skip.contains(other.id)||Boolean.FALSE.equals(other.enabled))continue;
-            if(!other.ready()||other.enabled==null||!ScheduleBook.ISRAEL.equals(other.zone)){
-                problems.add("יש תזמון פעיל או לא ברור שלא ניתן להשוות בבטחה. בדקו את רשימת Tuya.");continue;
+        if(on!=null){
+            Set<String> paired=new HashSet<>();
+            for(Rows existing:otherPairs(book,skip)){
+                paired.add(existing.on.id);paired.add(existing.off.id);
+                String issue=windowIssue(on,off,existing,now,min,false);
+                if(!issue.isEmpty())problems.add(issue);
             }
-            Rows existing=Boolean.TRUE.equals(other.on)?pairFor(book,other):null;
-            if(conflict(on,off,other,now,min)||existing!=null&&Boolean.TRUE.equals(existing.off.enabled)&&
-                windowsOverlap(on,off,existing,now,min))problems.add("התזמון חופף לפקודה קיימת או קרוב ממנה בפחות מ־"+min+" דקות. בחרו חלון אחר.");
+            for(ScheduleBook.Rule other:book.rules){
+                if(skip.contains(other.id)||paired.contains(other.id)||Boolean.FALSE.equals(other.enabled))continue;
+                if(!other.ready()||other.enabled==null||!ScheduleBook.ISRAEL.equals(other.zone)){
+                    problems.add("יש תזמון פעיל או לא ברור שלא ניתן להשוות בבטחה. בדקו את רשימת Tuya.");continue;
+                }
+                if(conflict(on,off,other,now,min))problems.add("התזמון חופף לפקודה בודדת או קרוב אליה בפחות מ־"+min+" דקות. בדקו את רשימת התזמונים ובחרו שעות אחרות.");
+            }
         }
         return new ArrayList<>(problems);
     }
@@ -206,16 +233,67 @@ final class TimerEditor {
         }
         return false;
     }
-    private static boolean windowsOverlap(ScheduleBook.Rule from,ScheduleBook.Rule until,Rows other,Instant now,int min){
-        LocalDate first=from.oneDay!=null?from.oneDay:other.on.oneDay!=null?other.on.oneDay:now.atZone(from.zone).toLocalDate().minusDays(1);
+    private static List<Rows> otherPairs(ScheduleBook book,Set<String> skip){
+        List<Rows> pairs=new ArrayList<>();
+        for(ScheduleBook.Rule other:book.rules){
+            if(!Boolean.TRUE.equals(other.on)||skip.contains(other.id))continue;
+            Rows pair=pairFor(book,other);
+            if(ordered(pair)&&!skip.contains(pair.off.id))pairs.add(pair);
+        }
+        return pairs;
+    }
+    private static String shownTime(LocalTime t){return "\u2066"+ScheduleBook.time(t)+"\u2069";}
+    private static String windowIssue(ScheduleBook.Rule from,ScheduleBook.Rule until,Rows other,Instant now,int min,boolean warning){
+        LocalDate first=from.oneDay!=null?from.oneDay:other.on.oneDay!=null?other.on.oneDay:now.atZone(from.zone).toLocalDate();
         Duration gap=Duration.ofMinutes(min);
-        for(int i=0;i<10;i++){
+        int days=from.oneDay!=null||other.on.oneDay!=null?1:8;
+        for(int i=0;i<days;i++){
             LocalDate day=first.plusDays(i);
             Instant a=from.occurrence(day),b=until.occurrence(day),c=other.on.occurrence(day),d=other.off.occurrence(day);
-            if(a!=null&&b!=null&&c!=null&&d!=null&&!b.isBefore(now)&&!d.isBefore(now)&&
-                b.plus(gap).isAfter(c)&&d.plus(gap).isAfter(a))return true;
+            if(a==null||b==null||c==null||d==null||!b.isAfter(a)||!d.isAfter(c)||!b.isAfter(now)||!d.isAfter(now))continue;
+            boolean overlap=a.isBefore(d)&&c.isBefore(b);
+            String when=ScheduleBook.WORKING_DAYS.split(" ")[day.getDayOfWeek().getValue()%7];
+            String pair="תזמון קיים ביום "+when+": "+shownTime(other.on.clock)+" עד "+shownTime(other.off.clock)+".";
+            if(!warning&&overlap){
+                String result=b.isBefore(d)?"הכיבוי החדש ב־"+shownTime(until.clock)+" עלול לקטוע את החימום של התזמון הקיים.":
+                    d.isBefore(b)?"הכיבוי הקיים ב־"+shownTime(other.off.clock)+" עלול לקטוע את החימום של התזמון החדש.":
+                    "שני חלונות החימום פועלים במקביל עד הכיבוי ב־"+shownTime(other.off.clock)+".";
+                return "התזמון חופף. "+pair+" "+result+" בחרו שעות אחרות.";
+            }
+            if(warning&&!overlap){
+                Duration separation=!a.isBefore(d)?Duration.between(d,a):Duration.between(b,c);
+                if(separation.compareTo(gap)<0)return pair+" בין הכיבוי להדלקה יש פחות מ־"+min+" דקות. "+
+                    (separation.isZero()?"שתי הפקודות נקבעו לאותה שעה, ואין ודאות באיזה סדר הן יבוצעו.":"כדאי להשאיר מרווח גדול יותר בין התזמונים.");
+            }
         }
-        return false;
+        return "";
+    }
+    private static String neighborDayWarning(ScheduleBook.Rule from,ScheduleBook.Rule until,Rows old,Instant now,int min){
+        LocalDate first=from.oneDay!=null?from.oneDay:old.on.oneDay!=null?old.on.oneDay.minusDays(1):now.atZone(from.zone).toLocalDate().minusDays(1);
+        int days=from.oneDay!=null?1:old.on.oneDay!=null?3:10;
+        Duration gap=Duration.ofMinutes(min);
+        for(int i=0;i<days;i++){
+            LocalDate day=first.plusDays(i);
+            Instant newOn=from.occurrence(day),newOff=until.occurrence(day);
+            Instant oldOff=old.off.occurrence(day.minusDays(1)),oldOn=old.on.occurrence(day.plusDays(1));
+            if(newOn!=null&&oldOff!=null&&oldOff.isAfter(now)&&!newOn.isBefore(oldOff)&&Duration.between(oldOff,newOn).compareTo(gap)<0)
+                return "הכיבוי של התזמון הקיים ב־"+shownTime(old.off.clock)+" וההדלקה החדשה ב־"+shownTime(from.clock)+" משני צדי חצות. יש ביניהם פחות מ־"+min+" דקות.";
+            if(newOff!=null&&oldOn!=null&&newOff.isAfter(now)&&!oldOn.isBefore(newOff)&&Duration.between(newOff,oldOn).compareTo(gap)<0)
+                return "הכיבוי החדש ב־"+shownTime(until.clock)+" וההדלקה של התזמון הקיים ב־"+shownTime(old.on.clock)+" משני צדי חצות. יש ביניהם פחות מ־"+min+" דקות.";
+        }
+        return "";
+    }
+    static String planWarning(Plan plan,ScheduleBook book,Set<String> skip,Instant now,int minutes){
+        if(plan.on==null)return offWarning(plan,book,skip,now,minutes);
+        if(book==null||book.partial)return "לא כל ההתנגשויות נבדקו. רעננו ובדקו את רשימת התזמונים.";
+        int min=Math.max(4,minutes);List<String> warnings=new ArrayList<>();
+        for(Rows other:otherPairs(book,skip)){
+            String warning=windowIssue(plan.on.rule(),plan.off.rule(),other,now,min,true);
+            if(!warning.isEmpty())warnings.add(warning);
+            warning=neighborDayWarning(plan.on.rule(),plan.off.rule(),other,now,min);
+            if(!warning.isEmpty())warnings.add(warning);
+        }
+        return String.join("\n",warnings);
     }
     static String offWarning(Plan plan,ScheduleBook book,Set<String> skip,Instant now,int minutes){
         if(plan.on!=null||book==null)return "";
@@ -228,14 +306,14 @@ final class TimerEditor {
         }
         return "";
     }
-    private static void requirePlan(Plan plan,ScheduleBook book,Set<String> exclude,Instant now,int min)throws Blocked {
+    static void requirePlan(Plan plan,ScheduleBook book,Set<String> exclude,Instant now,int min)throws Blocked {
         List<String> errors=validate(plan,book,exclude,now,min);
         if(!errors.isEmpty())throw new Blocked(String.join("\n",errors));
     }
-    private static Set<String> excluded(ScheduleBook.Rule on,ScheduleBook.Rule off){
+    static Set<String> excluded(ScheduleBook.Rule on,ScheduleBook.Rule off){
         Set<String> ids=new HashSet<>();if(on!=null)ids.add(on.id);if(off!=null)ids.add(off.id);return ids;
     }
-    private static boolean possibleRun(Rows rows,Instant now){
+    static boolean possibleRun(Rows rows,Instant now){
         boolean matched=Objects.equals(rows.on.mask,rows.off.mask)&&Objects.equals(rows.on.oneDay,rows.off.oneDay)&&rows.off.clock.isAfter(rows.on.clock);
         LocalDate today=now.atZone(ScheduleBook.ISRAEL).toLocalDate();
         for(int i=-1;i<=1;i++){
@@ -249,188 +327,10 @@ final class TimerEditor {
         }
         return false;
     }
-    /** Protect unknown/external ON schedules when moving, disabling or deleting an OFF. */
-    private static void protectOff(ScheduleBook book,Set<String> own)throws Blocked {
-        if(book.partial)throw new Blocked("רשימת Tuya חלקית. אי אפשר לשנות כיבוי שעלול להיות נחוץ.");
-        if(book.legacyMayStart())throw new Blocked(book.legacyCheck().offBlocker());
-        for(ScheduleBook.Rule row:book.rules){
-            if(own.contains(row.id)||Boolean.FALSE.equals(row.enabled)||Boolean.FALSE.equals(row.on))continue;
-            Rows other=pairFor(book,row);
-            // A different app-managed pair with a confirmed matching OFF has its own stop.
-            if(other!=null&&Boolean.TRUE.equals(other.off.enabled)&&Objects.equals(other.on.mask,other.off.mask)&&
-                Objects.equals(other.on.oneDay,other.off.oneDay)&&other.off.clock.isAfter(other.on.clock))continue;
-            throw new Blocked("ייתכן שהכיבוי הזה נחוץ לתזמון הדלקה אחר. תחילה בדקו את ההדלקות ברשימת Tuya.");
-        }
-    }
-    private static boolean ambiguousOff(ScheduleBook book,ScheduleBook.Rule off,Rows pair){
-        String p=prefix(off);
-        return p!=null&&pair==null&&book.rules.stream().anyMatch(r->p.equals(prefix(r))&&!r.id.equals(off.id));
-    }
-    private static ScheduleBook.Rule uniqueSpec(ScheduleBook book,Spec spec)throws Blocked{
-        ScheduleBook.Rule match=null;
-        if(!book.partial)for(ScheduleBook.Rule row:book.rules)if(spec.matches(row)){
-            if(match!=null)throw new Blocked("Tuya החזירה שני תזמונים עם אותם פרטים. בדקו את שורות ההדלקה והשאירו כיבוי פעיל.");
-            match=row;
-        }
-        if(match==null||!match.editable||match.enabled==null||!validId(match.id))throw new Blocked("Tuya לא אישרה את השעה החדשה. בדקו ברשימה אם ההדלקה הקודמת עדיין קיימת והשאירו כיבוי פעיל.");
-        return match;
-    }
-    private static void uniqueManagedPair(ScheduleBook book,String onId,String offId,Spec request)throws Blocked {
-        String key=request.alias.substring(0,request.alias.length()-3);
-        for(ScheduleBook.Rule row:book.rules){
-            if(key.equals(prefix(row))&&!row.id.equals(onId)&&!row.id.equals(offId))
-                throw new Blocked("נשארה שורה נוספת של אותו זוג ב־Tuya. בדקו אם ההדלקה הישנה עדיין פעילה; אל תמחקו את הכיבוי לפני בדיקה.");
-        }
-    }
     static boolean canCompletePair(ScheduleBook book,ScheduleBook.Rule row){
         String key=prefix(row);
-        if(book==null||book.partial||!book.panelWritable||book.legacyMayStart()||key==null||!row.name.equals(key+"-OFF")||
-            !row.ready()||!row.editable||row.appPush||!validId(row.id)||!ScheduleBook.ISRAEL.equals(row.zone)||
+        if(!exactWriteView(book)||key==null||!row.name.equals(key+"-OFF")||!sameChild(row,find(book,row.id))||
             !Boolean.FALSE.equals(row.on)||!Boolean.TRUE.equals(row.enabled))return false;
         return book.rules.stream().noneMatch(other->!other.id.equals(row.id)&&key.equals(prefix(other)));
-    }
-    private static ScheduleBook createPair(Server server,Plan plan,Clock clock,int min)throws Exception{
-        String offId;
-        try{offId=server.create(plan.off);}
-        catch(Exception e){throw new PairFailure("לא התקבל אישור ליצירת הכיבוי. בקשת הדלקה לא נשלחה.",e);}
-        ScheduleBook book;
-        try{
-            book=server.schedules();ScheduleBook.Rule off=find(book,offId);
-            if(off!=null&&plan.off.matches(off)&&Boolean.FALSE.equals(off.enabled)){
-                server.enable(offId,true);book=server.schedules();
-            }
-            confirmed(book,offId,plan.off,true);
-        }catch(Exception e){throw new PairFailure("לא נמצא כיבוי פעיל שתואם את היום והשעה שנבחרו. בקשת הדלקה לא נשלחה.",e);}
-        return addStart(server,book,offId,plan,clock,min);
-    }
-    private static ScheduleBook addStart(Server server,ScheduleBook book,String offId,Plan plan,Clock clock,int min)throws Exception{
-        Set<String> skip=new HashSet<>();skip.add(offId);
-        try{requirePlan(plan,book,skip,clock.instant(),min);}
-        catch(Exception e){throw new PairFailure("הכיבוי אומת, אבל בדיקת הבטיחות לפני ההדלקה לא עברה. בקשת הדלקה לא נשלחה.",e);}
-        String onId;
-        try{onId=server.create(plan.on);}
-        catch(Exception e){throw new PairFailure("הכיבוי אומת, אבל יצירת ההדלקה לא אושרה. אל תיצרו תזמון נוסף לפני בדיקת הרשימה.",e);}
-        try{
-            book=server.schedules();confirmed(book,offId,plan.off,true);uniqueManagedPair(book,onId,offId,plan.on);
-            ScheduleBook.Rule on=find(book,onId);
-            if(on!=null&&plan.on.matches(on)&&Boolean.FALSE.equals(on.enabled)){
-                skip.add(onId);requirePlan(plan,book,skip,clock.instant(),min);
-                server.enable(onId,true);book=server.schedules();
-            }
-            confirmed(book,onId,plan.on,true);confirmed(book,offId,plan.off,true);uniqueManagedPair(book,onId,offId,plan.on);
-            return book;
-        }catch(Exception e){throw new PairFailure("Tuya קיבלה את בקשת ההדלקה, אבל הזוג הפעיל לא אומת ברשימה. אל תיצרו תזמון נוסף לפני בדיקה.",e);}
-    }
-    static ScheduleBook apply(Server server,Change change,ScheduleBook.Rule selected,Plan plan,Clock clock,int min)throws Exception {
-        ScheduleBook book=server.schedules();
-        ScheduleBook.Rule row=selected==null?null:current(book,selected);
-        Rows previous=row==null?null:pairFor(book,row);
-        if(change==Change.COMPLETE_PAIR){
-            if(!canCompletePair(book,row)||plan==null||plan.on==null||!plan.off.matches(row))
-                throw new Blocked("לא נמצא כיבוי עצמאי פעיל ותואם, או שכבר קיימת שורת הדלקה. רעננו ובדקו את הרשימה. הכיבוי לא שונה.");
-            confirmed(book,row.id,plan.off,true);
-            return addStart(server,book,row.id,plan,clock,min);
-        }
-        if(previous!=null&&Boolean.FALSE.equals(row.on))throw new Blocked("נהלו את שני הזמנים דרך שורת ההדלקה.");
-        ScheduleBook.Rule off=previous==null?(row!=null&&Boolean.FALSE.equals(row.on)?row:null):previous.off;
-        ScheduleBook.Rule on=previous==null?(row!=null&&Boolean.TRUE.equals(row.on)?row:null):previous.on;
-        Set<String> skip=excluded(on,off);
-        if(row!=null&&(!row.editable||!validId(row.id)||row.enabled==null||!row.ready()))throw new Blocked("אין מספיק מידע מ־Tuya לשינוי השורה.");
-        if(off!=null&&ambiguousOff(book,off,previous))throw new Blocked("זוהתה שורה קשורה שלא ניתן לאמת. בדקו את הזוג ב־Tuya לפני שינוי הכיבוי.");
-        if(change==Change.SAVE||change==Change.ENABLE){
-            if(change==Change.SAVE&&row!=null){String editBlock=editBlocker(book,row,previous);if(!editBlock.isEmpty())throw new Blocked(editBlock);}
-            if(row!=null&&!ScheduleBook.ISRAEL.equals(row.zone))throw new Blocked("האפליקציה מנהלת רק תזמונים בשעון ישראל.");
-            if(row!=null&&Boolean.TRUE.equals(row.on)&&previous==null)throw new Blocked("אין זוג הדלקה וכיבוי מזוהה. צרו זוג חדש במקום להפעיל שורה זו.");
-            if(change==Change.ENABLE){
-                if(row==null)throw new IOException("Missing selected timer");
-                if(previous!=null){
-                    if(!Objects.equals(on.mask,off.mask)||!Objects.equals(on.oneDay,off.oneDay))throw new Blocked("ימי ההדלקה והכיבוי אינם תואמים. ערכו את הזוג לפני הפעלה.");
-                    plan=new Plan(prefix(on),on.mask,on.oneDay,on.clock,off.clock,true);
-                }else{
-                    plan=new Plan(newPrefix(),off.mask,off.oneDay,null,off.clock,false);
-                    requirePlan(plan,book,skip,clock.instant(),min);
-                    server.enable(off.id,true);book=server.schedules();confirmedState(book,off,true);return book;
-                }
-            }
-            if(plan==null||(row!=null&&(plan.on!=null)!=(previous!=null)))throw new IOException("Invalid plan");
-            requirePlan(plan,book,skip,clock.instant(),min);
-            if(change==Change.SAVE&&row==null&&plan.on!=null)return createPair(server,plan,clock,min);
-            if(change==Change.SAVE&&off!=null){
-                if((off.oneDay!=null)!=(plan.off.date!=null))throw new Blocked("לשינוי בין תזמון שבועי לחד־פעמי, צרו תזמון חדש והשביתו את הישן.");
-                protectOff(book,skip);
-                if(previous!=null&&possibleRun(previous,clock.instant()))throw new Blocked("ייתכן שהדוד בחלון חימום או סמוך אליו. אל תשנו את הכיבוי עכשיו; המתינו לאחר הכיבוי ובדקו את המתג.");
-            }
-            boolean offEdited=off!=null&&change==Change.SAVE&&!plan.off.matches(off);
-            boolean onEdited=on!=null&&change==Change.SAVE&&!plan.on.matches(on);
-            if(change==Change.SAVE&&row!=null&&!onEdited&&!offEdited)return book;
-            if(change==Change.SAVE&&on!=null&&Boolean.TRUE.equals(on.enabled)){
-                server.enable(on.id,false);book=server.schedules();confirmedState(book,on,false);
-            }
-            String offId=off==null?server.create(plan.off):off.id;
-            Spec wantedOff=plan.off;
-            if(offEdited)server.modify(off.id,plan.off);
-            book=server.schedules();
-            ScheduleBook.Rule offRead=find(book,offId);
-            if(offRead!=null&&wantedOff.matches(offRead)&&Boolean.FALSE.equals(offRead.enabled)){
-                server.enable(offId,true);book=server.schedules();
-            }
-            confirmed(book,offId,wantedOff,true);
-            if(plan.on==null)return book;
-            skip.add(offId);
-            requirePlan(plan,book,skip,clock.instant(),min);
-            String onId=on==null?server.create(plan.on):on.id;
-            boolean activate=change==Change.ENABLE||on==null||Boolean.TRUE.equals(on.enabled);
-            if(onEdited){
-                // Stop and verify the exact old row before editing. No fresh create as a blind fallback.
-                confirmedState(book,on,false);
-                server.modify(on.id,plan.on);
-            }
-            book=server.schedules();
-            confirmed(book,offId,wantedOff,true);
-            if(onEdited){
-                ScheduleBook.Rule replacement=uniqueSpec(book,plan.on);
-                onId=replacement.id;
-                if(!onId.equals(on.id)&&!absent(book,on.id)){
-                    ScheduleBook.Rule previousRead=find(book,on.id);
-                    if(!Spec.from(on).matches(previousRead)||previousRead.enabled==null||onId.equals(offId))
-                        throw new Blocked("לא ניתן לזהות בוודאות את ההדלקה הישנה. בדקו את שתי השורות ב־Tuya והשאירו כיבוי פעיל.");
-                    try{
-                        if(Boolean.TRUE.equals(previousRead.enabled)){
-                            server.enable(on.id,false);book=server.schedules();confirmedState(book,on,false);
-                        }
-                        if(!activate&&Boolean.TRUE.equals(replacement.enabled)){
-                            server.enable(onId,false);book=server.schedules();confirmed(book,onId,plan.on,false);
-                        }
-                        confirmed(book,offId,wantedOff,true);
-                    }catch(Exception e){throw new Blocked("Tuya החזירה מזהה חדש ולא ניתן היה לאמת שההדלקה הישנה מושבתת. בדקו את שתי ההדלקות והשאירו את הכיבוי.");}
-                    throw new Blocked("Tuya החזירה מזהה חדש וההדלקה הישנה עדיין ברשימה. לא בוצעה מחיקה אוטומטית. בדקו את שתי ההדלקות והשאירו את הכיבוי.");
-                }
-            }
-            uniqueManagedPair(book,onId,offId,plan.on);
-            ScheduleBook.Rule onRead=find(book,onId);
-            if(onRead!=null&&plan.on.matches(onRead)&&Boolean.valueOf(!activate).equals(onRead.enabled)){
-                skip.add(onId);requirePlan(plan,book,skip,clock.instant(),min);
-                server.enable(onId,activate);book=server.schedules();
-            }
-            confirmed(book,onId,plan.on,activate);confirmed(book,offId,wantedOff,true);uniqueManagedPair(book,onId,offId,plan.on);
-            if(onEdited&&!onId.equals(on.id)&&!absent(book,on.id))
-                throw new Blocked("ההדלקה הישנה עדיין מופיעה ב־Tuya. בדקו אותה והשאירו את הכיבוי.");
-            return book;
-        }
-        if(row==null)throw new IOException("Missing selected timer");
-        if(change==Change.DISABLE&&on!=null){
-            // Stop future starts, but leave the OFF even if a start just ran.
-            server.enable(on.id,false);book=server.schedules();confirmedState(book,on,false);return book;
-        }
-        if(change==Change.DISABLE){
-            protectOff(book,skip);
-            server.enable(off.id,false);book=server.schedules();confirmedState(book,off,false);return book;
-        }
-        // A single explicit deletion never uses the related OFF group as a second target.
-        if(Boolean.FALSE.equals(row.on))protectOff(book,skip);
-        server.delete(row.id);book=server.schedules();
-        if(!absent(book,row.id))throw new IOException("Removal not confirmed");
-        if(previous!=null)current(book,previous.off);
-        return book;
     }
 }

@@ -8,9 +8,6 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Arrays;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -76,7 +73,7 @@ final class TuyaClient {
         if(token.isEmpty()||token.length()>512||!token.matches("[A-Za-z0-9._~-]+"))throw new IOException("Invalid token response");
         return new Session(keys,token);
     }
-    final class Session implements BoilerControl.Device, TimerEditor.Server {
+    final class Session implements BoilerControl.Device {
         private final Keys keys;
         private final String token;
         private boolean timerWriteAttempted;
@@ -90,134 +87,83 @@ final class TuyaClient {
             if(seconds<0||seconds>86400)throw new IOException("Invalid countdown");
             issue("countdown_1",seconds);
         }
-        private ScheduleBook panel;
-        private JSONArray panelRaw;
-        private String expectedAfterDelete;
-        private String deletingGroup;
-        private long panelReadAt;
-        private long legacyReadAt;
-        private ScheduleBook legacy,beforeTimerWrite;
-        private String writtenGroup;
-        private TimerEditor.Spec writtenSpec;
-        private void armReadback(String group,TimerEditor.Spec possibleReplacement){
-            beforeTimerWrite=panel;writtenGroup=group;writtenSpec=possibleReplacement;timerWriteAttempted=true;
-        }
-        private void checkUnrelated(ScheduleBook readback) throws TimerEditor.Blocked {
-            ScheduleBook before=beforeTimerWrite;String group=writtenGroup;TimerEditor.Spec result=writtenSpec;
-            beforeTimerWrite=null;writtenGroup=null;writtenSpec=null;
-            if(before==null)return;
-            String warning="Tuya החזירה שינוי גם בקבוצה שלא נבחרה, או שרשימת התזמונים חלקית. הפעולה נעצרה. בדקו את ההדלקות ואת הכיבויים ב־Smart Life.";
-            if(readback.partial||before.panelWritable!=readback.panelWritable)throw new TimerEditor.Blocked(warning);
-            for(ScheduleBook.Rule prior:before.rules){
-                if(prior.id.equals(group))continue;
-                ScheduleBook.Rule now=TimerEditor.find(readback,prior.id);
-                if(!TimerEditor.same(prior,now)||!prior.timerId.equals(now.timerId))throw new TimerEditor.Blocked(warning);
-            }
-            int replacements=0;
-            for(ScheduleBook.Rule row:readback.rules){
-                if(row.id.equals(group)||TimerEditor.find(before,row.id)!=null)continue;
-                if(result==null||!result.matches(row)||++replacements>1)throw new TimerEditor.Blocked(warning);
-            }
-        }
-        @Override public ScheduleBook schedules() throws Exception {
+        private ScheduleBook writeProof;
+        private long proofStarted;
+        private boolean scheduleTransactionStarted;
+        private long classicRequested,projectionRequested;
+        ScheduleBook schedules() throws Exception {
             schedulingGuard();
-            JSONObject response=request(timerPath(),keys,token,"GET","","GET Smart Life timing groups");
-            ScheduleBook result=ScheduleBook.parsePanel(response);panel=result;panelRaw=response.getJSONArray("result");panelReadAt=System.nanoTime();
-            if(expectedAfterDelete!=null){
-                String expected=expectedAfterDelete;String id=deletingGroup;expectedAfterDelete=null;deletingGroup=null;
-                if(result.partial||!expected.equals(deleteView(panelRaw,id,false)))
-                    throw new TimerEditor.Blocked("מחיקת הקבוצה היחידה לא אומתה. בדקו ב־Smart Life שהקבוצה שנבחרה נעלמה, ושכל ההדלקות והכיבויים האחרים נשארו.");
-            }
-            checkUnrelated(result);
-            try{legacy=readLegacy();}catch(Exception e){legacy=null;}
-            legacyReadAt=System.nanoTime();
-            return result.withLegacy(legacy);
+            classicRequested=System.currentTimeMillis();
+            ScheduleBook classic=ScheduleBook.parsePanel(request(timerPath(),keys,token,"GET","","GET Smart Life timing groups"));
+            ScheduleBook projection;
+            projectionRequested=System.currentTimeMillis();
+            try{projection=readLegacy();}catch(Exception e){projection=null;}
+            return classic.withLegacy(projection);
+        }
+        ScheduleBook reviewSchedules(VerifiedScheduleWriter.History history,java.time.Clock clock)throws Exception{
+            ScheduleBook book=schedules();
+            boolean fresh=TimerEditor.writeEvidence(book,classicRequested,0,null)&&book.legacyProjection.replyTime>=projectionRequested;
+            VerifiedScheduleWriter.rememberRead(history,book,fresh,clock.instant());
+            return book;
         }
         ScheduleBook readLegacy() throws Exception {
             schedulingGuard();
             return ScheduleBook.parse(request("/v2.0/cloud/timer/device/"+keys.device,keys,token,"GET","","GET legacy device timers"));
         }
-        private void guardLegacyOn() throws Exception {
-            if(legacyReadAt==0||System.nanoTime()-legacyReadAt>3_000_000_000L){
-                try{legacy=readLegacy();}catch(Exception e){legacy=null;}
-                legacyReadAt=System.nanoTime();
-            }
-            ScheduleBook.LegacyCheck check=panel==null?ScheduleBook.LegacyCheck.UNREADABLE:panel.withLegacy(legacy).legacyCheck();
-            if(check!=ScheduleBook.LegacyCheck.CLEAR)throw new TimerEditor.Blocked(check.addBlocker()+" לא נשלחה בקשת הדלקה חדשה.");
-        }
-        private void requirePanel() throws Exception {
+        ScheduleBook updateSchedules(TimerEditor.Change change,ScheduleBook opening,ScheduleBook.Rule selected,
+                                     TimerEditor.Plan plan,VerifiedScheduleWriter.History history,java.time.Clock clock,int min)throws Exception{
             schedulingGuard();
-            if(panel==null||panelReadAt==0||System.nanoTime()-panelReadAt>10_000_000_000L)schedules();
-            if(panel.partial||!panel.panelWritable)throw new TimerEditor.Blocked("לא התקבלה רשימת Smart Life מלאה ופעילה, ולכן השינוי נעצר.");
-        }
-        private ScheduleBook.Rule requireGroup(String id) throws Exception {
-            if(!TimerEditor.validId(id))throw new IOException("Invalid group ID");
-            requirePanel();ScheduleBook.Rule row=TimerEditor.find(panel,id);
-            if(row==null||!row.editable||!row.ready())throw new TimerEditor.Blocked("הקבוצה לא נמצאה או מכילה יותר מפקודה אחת. נהלו אותה ב־Smart Life.");
-            return row;
-        }
-        @Override public String create(TimerEditor.Spec spec) throws Exception {
-            requirePanel();if(spec.on)guardLegacyOn();
-            String body=spec.panelJson(java.time.Instant.now()).toString();armReadback(null,spec);
-            JSONObject result=request(timerPath(),keys,token,"POST",body,spec.on?"POST Smart Life ON group":"POST Smart Life OFF group").optJSONObject("result");
-            String id=result==null?"":result.optString("group_id", "");
-            if(!TimerEditor.validId(id))throw new IOException("Invalid timing group receipt");
-            return id;
-        }
-        @Override public void modify(String id,TimerEditor.Spec spec) throws Exception {
-            ScheduleBook.Rule row=requireGroup(id);
-            if(row.appPush||!Boolean.valueOf(spec.on).equals(row.on))throw new TimerEditor.Blocked("השינוי הזה זמין רק ב־Smart Life.");
-            if(spec.on)guardLegacyOn();
-            String body=spec.panelJson(java.time.Instant.now()).toString();armReadback(id,spec);
-            requireTimerAck(request(timerPath()+"/groups/"+id,keys,token,"PUT",body,"PUT Smart Life timing group"));
-        }
-        @Override public void enable(String id,boolean on) throws Exception {
-            ScheduleBook.Rule row=requireGroup(id);
-            if(on&&Boolean.TRUE.equals(row.on))guardLegacyOn();
-            String body=new JSONObject().put("value",on?"1":"0").toString();armReadback(id,null);
-            requireTimerAck(request(panelGroupPath(id)+"/status",keys,token,"PUT",body,"PUT Smart Life group status"));
-        }
-        @Override public void delete(String id) throws Exception {
-            ScheduleBook.Rule row=requireGroup(id);
-            if(Boolean.FALSE.equals(row.on)){
-                Snapshot state=read();long now=System.currentTimeMillis();
-                if(!state.hasRelay()||!Boolean.FALSE.equals(state.relay)||!state.hasTimer()||state.timerSeconds!=0||Math.abs(now-state.serviceTime)>120_000L)
-                    throw new TimerEditor.Blocked("לא התקבל דיווח עדכני שהמתג כבוי ושאין ספירה פעילה. הכיבוי המתוזמן לא יימחק. בדקו את המתג הפיזי.");
-            }
-            expectedAfterDelete=deleteView(panelRaw,id,true);deletingGroup=id;
-            // The stricter raw comparison also checks unrelated read-only and empty groups.
-            timerWriteAttempted=true;
-            requireTimerAck(request(panelGroupPath(id),keys,token,"DELETE","","DELETE one Smart Life group"));
-        }
-        private String deleteView(JSONArray list,String id,boolean before)throws Exception{
-            List<String> categories=new ArrayList<>();int matched=0;
-            for(int i=0;i<list.length();i++){
-                JSONObject category=list.getJSONObject(i),meta=category.getJSONObject("category");
-                JSONArray groups=category.getJSONArray("groups");List<String> records=new ArrayList<>();
-                for(int j=0;j<groups.length();j++){
-                    JSONObject group=groups.getJSONObject(j);
-                    if(ScheduleBook.PANEL_CATEGORY.equals(meta.optString("category"))&&id.equals(group.optString("id"))){
-                        matched++;
-                        if(before){if(group.getJSONArray("timers").length()!=1)throw new IOException("Expected exactly one timing entry");continue;}
+            if(scheduleTransactionStarted)throw new TimerEditor.Blocked(TimerEditor.MIRROR_UNVERIFIED);
+            scheduleTransactionStarted=true;
+            VerifiedScheduleWriter.Access access=new VerifiedScheduleWriter.Access(){
+                @Override public ScheduleBook fresh(long after,ScheduleBook previous)throws Exception{
+                    writeProof=null;proofStarted=System.nanoTime();
+                    long classicStart=System.currentTimeMillis();
+                    ScheduleBook classic=ScheduleBook.parsePanel(request(timerPath(),keys,token,"GET","","GET Smart Life timing groups"));
+                    long projectionStart=System.currentTimeMillis();
+                    ScheduleBook fresh;
+                    try{fresh=classic.withLegacy(readLegacy());}
+                    catch(Exception e){VerifiedScheduleWriter.rememberRead(history,classic);throw e;}
+                    if(!TimerEditor.writeEvidence(fresh,classicStart,after,previous)||fresh.legacyProjection.replyTime<projectionStart){
+                        VerifiedScheduleWriter.rememberRead(history,fresh);
+                        throw new TimerEditor.Blocked(TimerEditor.MIRROR_UNVERIFIED);
                     }
-                    records.add(canonical(group));
+                    return writeProof=fresh;
                 }
-                // Some empty categories can disappear when their final group is removed.
-                if(records.isEmpty()&&ScheduleBook.PANEL_CATEGORY.equals(meta.optString("category")))continue;
-                Collections.sort(records);
-                categories.add(canonical(meta)+new JSONArray(records).toString());
-            }
-            if(before&&matched!=1)throw new IOException("Expected exactly one timing group");
-            Collections.sort(categories);return new JSONArray(categories).toString();
+                @Override public String create(ScheduleBook proof,TimerEditor.Spec spec,String body)throws Exception{
+                    consumeProof(proof,null);
+                    JSONObject result=request(timerPath(),keys,token,"POST",body,spec.on?"POST Smart Life ON group":"POST Smart Life OFF group").optJSONObject("result");
+                    String id=result==null||!(result.opt("group_id") instanceof String)?"":result.optString("group_id");
+                    if(!TimerEditor.validId(id))throw new IOException("Invalid timing group receipt");
+                    return id;
+                }
+                @Override public void modify(ScheduleBook proof,ScheduleBook.Rule row,TimerEditor.Spec spec,String body)throws Exception{
+                    consumeProof(proof,row);
+                    requireTimerAck(request(timerPath()+"/groups/"+row.id,keys,token,"PUT",body,"PUT Smart Life timing group"));
+                }
+                @Override public void status(ScheduleBook proof,ScheduleBook.Rule row,String body)throws Exception{
+                    consumeProof(proof,row);
+                    requireTimerAck(request(panelGroupPath(row.id)+"/status",keys,token,"PUT",body,"PUT Smart Life group status"));
+                }
+                @Override public void delete(ScheduleBook proof,ScheduleBook.Rule row)throws Exception{
+                    consumeProof(proof,row);
+                    requireTimerAck(request(panelGroupPath(row.id),keys,token,"DELETE","","DELETE one Smart Life group"));
+                }
+                @Override public void requireRelayOff()throws Exception{
+                    Snapshot state=read();long now=System.currentTimeMillis();
+                    if(!state.hasRelay()||!Boolean.FALSE.equals(state.relay)||!state.hasTimer()||state.timerSeconds!=0||Math.abs(now-state.serviceTime)>120_000L)
+                        throw new TimerEditor.Blocked("לא התקבל דיווח עדכני שהמתג כבוי ושאין ספירה פעילה. הכיבוי המתוזמן לא יימחק. בדקו את המתג הפיזי.");
+                }
+            };
+            try{return new VerifiedScheduleWriter(access,history,clock,min).apply(change,opening,selected,plan);}
+            finally{writeProof=null;}
         }
-        private String canonical(Object value)throws Exception{
-            if(value instanceof JSONObject){
-                JSONObject obj=(JSONObject)value;List<String> keys=new ArrayList<>();obj.keys().forEachRemaining(keys::add);Collections.sort(keys);
-                List<String> fields=new ArrayList<>();for(String key:keys)fields.add(JSONObject.quote(key)+":"+canonical(obj.get(key)));
-                return "{"+String.join(",",fields)+"}";
-            }
-            if(value instanceof JSONArray){JSONArray arr=(JSONArray)value;List<String> items=new ArrayList<>();for(int i=0;i<arr.length();i++)items.add(canonical(arr.get(i)));return "["+String.join(",",items)+"]";}
-            return value instanceof String?JSONObject.quote((String)value):String.valueOf(value);
+        private void consumeProof(ScheduleBook proof,ScheduleBook.Rule row)throws Exception{
+            schedulingGuard();
+            if(proof==null||proof!=writeProof||System.nanoTime()-proofStarted>3_000_000_000L||
+                row!=null&&(!TimerEditor.validId(row.id)||!TimerEditor.sameChild(row,TimerEditor.find(proof,row.id))))
+                throw new VerifiedScheduleWriter.NotSent();
+            writeProof=null;timerWriteAttempted=true;
         }
         private String timerPath(){return "/v1.0/devices/"+keys.device+"/timers";}
         private String panelGroupPath(String id){return timerPath()+"/categories/"+ScheduleBook.PANEL_CATEGORY+"/groups/"+id;}

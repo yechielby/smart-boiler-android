@@ -24,7 +24,8 @@ public class SaveButtonRegressionTest {
         var controller=Robolectric.buildActivity(MainActivity.class);a=controller.get();
         a.setTheme(android.R.style.Theme_Material_Light_NoActionBar);controller.setup();
         new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile(); // Never usable for network.
-        field("scheduleBook").set(a,new ScheduleBook(Collections.emptyList(),false));
+        field("scheduleBook").set(a,PanelTimerTest.fixtureBook());
+        new ScheduleEvidence().save(new ScheduleHistory(a.getNoBackupFilesDir()));
         field("scheduleFetched").setLong(a,android.os.SystemClock.elapsedRealtime());
         tap("תזמונים");tap("תזמון חדש");
     }

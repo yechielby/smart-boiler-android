@@ -68,20 +68,32 @@ final class ScheduleBook {
     }
     final List<Rule> rules;
     final boolean partial,panelWritable,legacyChecked;
-    final ScheduleBook legacy;
+    final ScheduleBook legacy, legacyProjection;
+    final boolean exactProjectionShape, mutationShape;
+    final long replyTime,replyReceivedAt;
+    final Set<String> observedIds;
     ScheduleBook(List<Rule> rules,boolean partial){this(rules,partial,true,true,null);}
     ScheduleBook(List<Rule> rules,boolean partial,boolean panelWritable,boolean legacyChecked,ScheduleBook legacy){
+        this(rules,partial,panelWritable,legacyChecked,legacy,null,false,false,0,0,Collections.emptySet());
+    }
+    private ScheduleBook(List<Rule> rules,boolean partial,boolean panelWritable,boolean legacyChecked,ScheduleBook legacy,
+                         ScheduleBook legacyProjection,boolean exactProjectionShape,boolean mutationShape,long replyTime,long replyReceivedAt,Set<String> observedIds){
         this.rules=Collections.unmodifiableList(rules);this.partial=partial;this.panelWritable=panelWritable;this.legacyChecked=legacyChecked;this.legacy=legacy;
+        this.legacyProjection=legacyProjection;this.exactProjectionShape=exactProjectionShape;this.mutationShape=mutationShape;this.replyTime=replyTime;this.replyReceivedAt=replyReceivedAt;this.observedIds=Collections.unmodifiableSet(new HashSet<>(observedIds));
     }
     ScheduleBook withLegacy(ScheduleBook result){
-        if(result==null||partial||result.partial)return new ScheduleBook(rules,partial,panelWritable,result!=null,result);
-        List<Rule> legacyOnly=new ArrayList<>();
-        for(Rule old:result.rules){
-            // Child timer IDs, not group IDs, identify the same classic OFF across both APIs.
-            // Never merge by time alone or exempt a legacy ON/unknown operation here.
-            if(!mirroredOff(old,result))legacyOnly.add(old);
+        ScheduleBook visible=result;
+        if(result!=null&&!partial&&!result.partial){
+            List<Rule> legacyOnly=new ArrayList<>();
+            for(Rule old:result.rules){
+                // Preserve the normal independent ON guard. Only an exact OFF is filtered here.
+                if(!mirroredOff(old,result))legacyOnly.add(old);
+            }
+            visible=new ScheduleBook(legacyOnly,false);
         }
-        return new ScheduleBook(rules,partial,panelWritable,true,new ScheduleBook(legacyOnly,false));
+        Set<String> combined=new HashSet<>(observedIds);
+        if(result!=null)combined.addAll(result.observedIds);
+        return new ScheduleBook(rules,partial,panelWritable,result!=null,visible,result,exactProjectionShape,mutationShape,replyTime,replyReceivedAt,combined);
     }
     private boolean mirroredOff(Rule old,ScheduleBook result){
         if(!old.id.matches("[0-9]{1,32}")||!old.ready()||!Boolean.FALSE.equals(old.on)||old.enabled==null||
@@ -123,7 +135,7 @@ final class ScheduleBook {
     static final String PANEL_CATEGORY="scheduleCategory";
     static ScheduleBook parsePanel(JSONObject response)throws IOException{
         JSONArray categories=response.optJSONArray("result");if(categories==null)throw new IOException("Invalid panel timer list");
-        List<Rule> found=new ArrayList<>();Set<String> ids=new HashSet<>();boolean partial=categories.length()>50,panelWritable=true;
+        List<Rule> found=new ArrayList<>();Set<String> ids=new HashSet<>(), observed=new HashSet<>();boolean partial=categories.length()>50,panelWritable=true;
         int panelCount=0,rawCount=0;
         outer:for(int i=0;i<Math.min(categories.length(),50);i++){
             JSONObject category=categories.optJSONObject(i);
@@ -143,9 +155,13 @@ final class ScheduleBook {
                 for(int k=0;k<timers.length();k++){
                     if(++rawCount>100){partial=true;break outer;}
                     JSONObject row=timers.optJSONObject(k);if(row==null){partial=true;continue;}
+                    String child=row.optString("timer_id","");boolean childOk=child.matches("[0-9]{1,32}");
+                    if(childOk){
+                        observed.add("I\t"+child);
+                        if(panel&&TimerEditor.validId(groupId))observed.add("G\t"+groupId+"\t"+child);
+                    }
                     int status=state(row);if(status==2)continue;
                     Boolean active=status==0||catStatus==0||catStatus==2?Boolean.FALSE:status==1&&catStatus==1?Boolean.TRUE:null;
-                    String child=row.optString("timer_id","");boolean childOk=child.matches("[0-9]{1,32}");
                     boolean writable=singleton&&childOk&&active!=null;
                     String id=writable?groupId:"/"+name+"/"+groupId+"/"+(childOk?child:Integer.toString(k));
                     Rule r=readRule(row,id,"switch",active,writable,!Boolean.FALSE.equals(bool(row.opt("is_app_push"))),childOk?child:"");
@@ -154,7 +170,7 @@ final class ScheduleBook {
                 }
             }
         }
-        return new ScheduleBook(found,partial,panelWritable,true,null);
+        return new ScheduleBook(found,partial,panelWritable,true,null,null,strictPanelShape(categories),wholeResponse(response)&&strictMutationPanel(categories),replyTime(response),System.currentTimeMillis(),observed);
     }
     private static int state(JSONObject o){String x=o.optString("status","");return x.matches("[012]")?Integer.parseInt(x):-1;}
     private static Rule readRule(JSONObject row,String id,String code,Boolean enabled,boolean writable,boolean appPush,String child){
@@ -172,7 +188,7 @@ final class ScheduleBook {
     }
     static ScheduleBook parse(JSONObject response)throws IOException{
         JSONArray rows=response.optJSONArray("result");if(rows==null)throw new IOException("Invalid timer list");
-        List<Rule> found=new ArrayList<>();boolean partial=rows.length()>100;
+        List<Rule> found=new ArrayList<>();Set<String> observed=new HashSet<>();boolean partial=rows.length()>100;
         for(int i=0;i<Math.min(rows.length(),100);i++){
             JSONObject row=rows.optJSONObject(i);if(row==null){partial=true;continue;}
             String mask=row.optString("loops","");if(!mask.matches("[01]{7}")||"0000000".equals(mask))mask=null;
@@ -190,10 +206,93 @@ final class ScheduleBook {
             }
             // The official sample omits enable; never guess it is true.
             Boolean enabled=bool(row.opt("enable"));
-            found.add(new Rule(safe(row.optString("timer_id",row.optString("time_id","")),64),safe(row.optString("alias_name",""),75),mask,zone,at,oneDay,on,enabled));
+            String rawId=row.optString("timer_id",row.optString("time_id",""));
+            if(rawId.matches("[0-9]{1,32}"))observed.add("I\t"+rawId);
+            found.add(new Rule(safe(rawId,64),safe(row.optString("alias_name",""),75),mask,zone,at,oneDay,on,enabled));
         }
-        return new ScheduleBook(found,partial);
+        boolean strict=rows.length()==2&&strictProjectionRow(rows.optJSONObject(0),true)&&strictProjectionRow(rows.optJSONObject(1),true);
+        return new ScheduleBook(found,partial,true,true,null,null,strict,wholeResponse(response)&&strictMutationProjection(rows),replyTime(response),System.currentTimeMillis(),observed);
     }
+    // Mirror edits accept only the exact API shapes observed for this bound device.
+    private static boolean strictPanelShape(JSONArray categories){
+        if(categories.length()!=1)return false;
+        JSONObject entry=categories.optJSONObject(0),cat=entry==null?null:entry.optJSONObject("category");
+        JSONArray groups=entry==null?null:entry.optJSONArray("groups");
+        if(cat==null||!PANEL_CATEGORY.equals(cat.opt("category"))||!(cat.opt("status") instanceof Number)||state(cat)!=1||groups==null||groups.length()!=2)return false;
+        for(int i=0;i<2;i++){
+            JSONObject group=groups.optJSONObject(i);JSONArray timers=group==null?null:group.optJSONArray("timers");
+            if(timers==null||timers.length()!=1||!strictProjectionRow(timers.optJSONObject(0),false))return false;
+        }
+        return true;
+    }
+    private static boolean strictProjectionRow(JSONObject item,boolean v2){
+        if(item==null||!"00000000".equals(item.opt("date"))||!"Asia/Jerusalem".equals(item.opt("timezone_id"))||
+            !(item.opt("time") instanceof String)||!(item.opt("alias_name") instanceof String)||!(item.opt("loops") instanceof String)||
+            !item.optString("alias_name").matches("BY-[0-9a-f]{11}-(ON|OFF)"))return false;
+        Object id=item.opt("timer_id");
+        if(id==null||!(v2?id instanceof String:id instanceof Number)||!id.toString().matches("[0-9]{1,32}"))return false;
+        if(v2){if(!PANEL_CATEGORY.equals(item.opt("category"))||!(item.opt("enable") instanceof Boolean))return false;}
+        else if(!(item.opt("status") instanceof Number)||(state(item)!=0&&state(item)!=1)||!Boolean.FALSE.equals(item.opt("is_app_push")))return false;
+        JSONArray funcs=item.optJSONArray("functions");JSONObject fn=funcs!=null&&funcs.length()==1?funcs.optJSONObject(0):null;
+        return fn!=null&&(v2?"switch_1":"switch").equals(fn.opt("code"))&&fn.opt("value") instanceof Boolean;
+    }
+    // Mutation evidence is separate from the legacy display/dedupe rules above. Inspect RAW rows,
+    // including tombstones and duplicates before parsing can hide or normalize them.
+    private static boolean wholeResponse(JSONObject response){
+        for(String key:new String[]{"has_more","hasMore","has_next","hasNext"})
+            if(response.has(key)&&!Boolean.FALSE.equals(response.opt(key)))return false;
+        for(String key:new String[]{"next_row_key","next_cursor","nextCursor","cursor"})
+            if(!response.isNull(key)&&!"".equals(response.opt(key)))return false;
+        return true;
+    }
+    private static boolean strictMutationPanel(JSONArray categories){
+        if(categories.length()==0)return true;
+        if(categories.length()!=1)return false;
+        JSONObject entry=categories.optJSONObject(0),cat=entry==null?null:entry.optJSONObject("category");
+        JSONArray groups=entry==null?null:entry.optJSONArray("groups");
+        if(cat==null||!PANEL_CATEGORY.equals(cat.opt("category"))||!(cat.opt("status") instanceof Number)||state(cat)!=1||groups==null||groups.length()>100)return false;
+        Set<String> groupIds=new HashSet<>(), timerIds=new HashSet<>(), aliases=new HashSet<>();
+        for(int i=0;i<groups.length();i++){
+            JSONObject group=groups.optJSONObject(i);
+            JSONArray timers=group==null?null:group.optJSONArray("timers");
+            if(timers==null||timers.length()!=1||!(group.opt("id") instanceof String)||
+                !TimerEditor.validId(group.optString("id"))||!groupIds.add(group.optString("id")))return false;
+            JSONObject row=timers.optJSONObject(0);
+            if(!strictMutationRow(row,false)||!timerIds.add(row.optString("timer_id"))||!aliases.add(row.optString("alias_name")))return false;
+        }
+        return true;
+    }
+    private static boolean strictMutationProjection(JSONArray rows){
+        if(rows.length()>100)return false;
+        Set<String> ids=new HashSet<>(), aliases=new HashSet<>();
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);
+            if(!strictMutationRow(row,true)||!ids.add(row.optString("timer_id"))||!aliases.add(row.optString("alias_name")))return false;
+        }
+        return true;
+    }
+    private static boolean strictMutationRow(JSONObject row,boolean v2){
+        if(row==null||!"Asia/Jerusalem".equals(row.opt("timezone_id"))||!(row.opt("alias_name") instanceof String)||
+            !(row.opt("time") instanceof String)||!(row.opt("loops") instanceof String))return false;
+        String alias=row.optString("alias_name"), mask=row.optString("loops"), time=row.optString("time");
+        if(alias.isEmpty()||!safe(alias,75).equals(alias)||!time.matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]")||!mask.matches("[01]{7}"))return false;
+        Object date=row.opt("date");
+        if("0000000".equals(mask)){
+            if(!(date instanceof String))return false;
+            try{LocalDate.parse((String)date,RAW_DATE);}catch(DateTimeException e){return false;}
+        }else if(!"00000000".equals(date))return false;
+        Object id=row.opt("timer_id");
+        if(!(v2?id instanceof String:id instanceof Number)||!id.toString().matches("[0-9]{1,32}"))return false;
+        if(v2){
+            if(!PANEL_CATEGORY.equals(row.opt("category"))||!(row.opt("enable") instanceof Boolean))return false;
+            if(row.has("status")&&state(row)!=(Boolean.TRUE.equals(row.opt("enable"))?1:0))return false;
+        }else if(!(row.opt("status") instanceof Number)||(state(row)!=0&&state(row)!=1)||!Boolean.FALSE.equals(row.opt("is_app_push"))||
+            row.has("category")&&!PANEL_CATEGORY.equals(row.opt("category")))return false;
+        JSONArray functions=row.optJSONArray("functions");JSONObject f=functions!=null&&functions.length()==1?functions.optJSONObject(0):null;
+        return f!=null&&(v2?"switch_1":"switch").equals(f.opt("code"))&&f.opt("value") instanceof Boolean&&
+            (!alias.matches("BY-[0-9a-f]{11}-(ON|OFF)")||alias.endsWith("-ON")==Boolean.TRUE.equals(f.opt("value")));
+    }
+    private static long replyTime(JSONObject response){return response.opt("t") instanceof Number?response.optLong("t",0):0;}
     List<Occurrence> upcoming(Instant now){
         ArrayList<Occurrence> hits=new ArrayList<>();Instant end=now.plus(Duration.ofDays(8));
         for(Rule rule:rules)if(rule.ready()&&Boolean.TRUE.equals(rule.enabled)){

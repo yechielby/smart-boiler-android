@@ -69,7 +69,7 @@ public final class MainActivity extends Activity {
     private static final int[] PRESETS={30,60,90,120};
     private final List<Button> presets=new ArrayList<>();
     private int paintedDuration=-1;
-    private ScheduleBook scheduleBook;
+    private ScheduleBook scheduleBook,draftOpening;
     private ScheduleBook.Log switchLog,timingLog;
     private long scheduleFetched=-1,logsFetched=-1;
     private String scheduleNote="",switchLogNote="",timingLogNote="";
@@ -78,7 +78,7 @@ public final class MainActivity extends Activity {
     private LocalTime draftStart,draftEnd;
     private boolean draftChecked,draftOnce,draftOffOnly,draftCompletePair;
     private LocalDate draftDate;
-    private ScheduleBook.Rule draftSelected;
+    private ScheduleBook.Rule draftSelected,draftMirrorOff;
     private String scheduleFeedback="",draftError="";
     private int scheduleEpoch;
     private LinearLayout draftResults;
@@ -857,13 +857,27 @@ public final class MainActivity extends Activity {
         info("בדיקה עצמאית","בכלי ניטור מקומי כמו PCAPdroid, סננו לאפליקציה הזאת. רעננו מצב וחפשו את היעד שלמעלה. בלי פענוח HTTPS ובלי תעודה. הניטור מראה יעדים, לא את תוכן הבקשה.");
         back("חזרה להגדרות");
     }
+    private VerifiedScheduleWriter.History scheduleHistory(){return new ScheduleHistory(getNoBackupFilesDir());}
+    private String scheduleBlockReason(ScheduleBook book){
+        try{
+            VerifiedScheduleWriter.History history=scheduleHistory();
+            if(ScheduleEvidence.read(history).pending!=null)return ScheduleEvidence.PENDING_MESSAGE;
+            return VerifiedScheduleWriter.offered(history,book)?"":TimerEditor.MIRROR_UNVERIFIED;
+        }catch(java.io.IOException e){return TimerEditor.MIRROR_UNVERIFIED;}
+    }
     private void clearScheduleState(){
         scheduleEpoch++;scheduleBook=null;switchLog=timingLog=null;scheduleFetched=logsFetched=-1;
         scheduleNote=switchLogNote=timingLogNote=scheduleFeedback="";resetDraft(null);
     }
     private void schedulePage(){
+        final String blockReason=scheduleBlockReason(scheduleBook);
+        final boolean identified=blockReason.isEmpty();
         heading(body,"תזמונים",29);
-        body.addView(label("שעון ישראל · "+bidi("Smart Life"),14,MUTED,false,false));gap(body,10);
+        body.addView(label("שעון ישראל · "+bidi("Smart Life"),14,MUTED,false,false));gap(body,8);
+        if(!demoMode()){
+            addButton(body,"לכיבוי חירום",WHITE,RED,LINE,48,()->go("cloud"));
+            body.addView(label("במסך המתג, לחצו לחיצה ארוכה על ׳כבה עכשיו׳.",13,MUTED,false,false));gap(body,8);
+        }
         if(!demoMode()&&!scheduleFeedback.isEmpty())info("עדכון מ־Tuya",scheduleFeedback);
         if(!demoMode()&&scheduleBook!=null)renderLegacyTimers(scheduleBook);
         if(demoMode())info("מצב הדגמה","הרשימה לא נטענת ואין כאן תזמונים מדומים או בקשות לשרת.");
@@ -886,18 +900,26 @@ public final class MainActivity extends Activity {
             for(ScheduleBook.Rule rule:sorted){
                 TimerEditor.Rows pair=TimerEditor.pairFor(scheduleBook,rule);
                 boolean grouped=groupSchedulePair(pair);
-                if(!grouped||Boolean.TRUE.equals(rule.on))renderRule(rule,pair,grouped,now);
+                if(!grouped||Boolean.TRUE.equals(rule.on))renderRule(rule,pair,grouped,now,identified);
             }
         }
         Button create=button("תזמון חדש",18,GREEN,WHITE,0,48,()->{resetDraft(null);go("scheduleDraft");});
         create.setEnabled(!scheduleBusy);body.addView(create,new LinearLayout.LayoutParams(-1,-2));gap(body,8);
         body.addView(label("כיבוי מתוזמן אינו מנגנון בטיחות",13,BROWN,true,false));gap(body,5);
+        if(!demoMode()&&!identified&&(scheduleBook!=null||ScheduleEvidence.PENDING_MESSAGE.equals(blockReason))){
+            info("לא ניתן לשנות תזמונים",blockReason);
+            if(ScheduleEvidence.PENDING_MESSAGE.equals(blockReason)){
+                Button reconcile=button("בדיקת השינוי הקודם",16,WHITE,GREEN,LINE,48,()->loadSchedules(false,true));
+                reconcile.setEnabled(!scheduleBusy&&phoneKeys.exists());body.addView(reconcile,new LinearLayout.LayoutParams(-1,-2));gap(body,6);
+                addButton(body,"עזרה בשינוי שלא אומת",WHITE,GREEN,LINE,48,this::schedulePendingHelp);gap(body,8);
+            }
+        }
         if(!demoMode()&&phoneKeys.exists()){
             LinearLayout secondary=col();
             Button list=button("רענון רשימה מ־Tuya",16,WHITE,GREEN,LINE,48,()->loadSchedules(false));
             list.setEnabled(!scheduleBusy);secondary.addView(list,new LinearLayout.LayoutParams(-1,-2));gap(secondary,6);
             secondary.addView(button("יומן ביצוע ודיווחי מתג",16,WHITE,GREEN,LINE,48,()->go("scheduleLogs")),new LinearLayout.LayoutParams(-1,-2));gap(secondary,4);
-            if(scheduleBook!=null&&!scheduleBook.legacyMayStart()&&scheduleBook.legacy!=null&&!scheduleBook.legacy.rules.isEmpty()){
+            if(scheduleBook!=null&&!scheduleBook.legacyMayStart()&&!TimerEditor.exactMirrorShown(scheduleBook)&&scheduleBook.legacy!=null&&!scheduleBook.legacy.rules.isEmpty()){
                 LinearLayout oldDetails=legacyScheduleDetails(scheduleBook);Button old=button("תזמונים ישנים · לקריאה בלבד",15,WHITE,GREEN,LINE,48,()->{});
                 secondary.addView(old);secondary.addView(oldDetails);setScheduleDisclosure(old,oldDetails,"תזמונים ישנים · לקריאה בלבד");
             }
@@ -935,7 +957,7 @@ public final class MainActivity extends Activity {
         for(int i=0;i<7;i++)if(row.mask.charAt(i)=='1')list.add(shortDays[i]);return list.toString();
     }
     private void renderLegacyTimers(ScheduleBook book){
-        if(!book.legacyMayStart())return;
+        if(!book.legacyMayStart()||TimerEditor.exactMirrorShown(book))return;
         String summary=book.legacyCheck().readIssue()?"לא כל התזמונים נבדקו":"יש תזמון שדורש בדיקה";
         scheduleDisclosure(summary,AMBER,BROWN,legacyScheduleDetails(book));
     }
@@ -955,11 +977,14 @@ public final class MainActivity extends Activity {
         }
         return details;
     }
-    private void renderRule(ScheduleBook.Rule rule,TimerEditor.Rows pair,boolean grouped,Instant now){
+    private void renderRule(ScheduleBook.Rule rule,TimerEditor.Rows pair,boolean grouped,Instant now,boolean identified){
         String kind=scheduleKind(rule),name=TimerEditor.prefix(rule)==null?rule.name:"";
         boolean pairedOn=pair!=null&&Boolean.TRUE.equals(rule.on);
-        String editReason=TimerEditor.editBlocker(scheduleBook,rule,pair);
-        boolean canManage=!demoMode()&&phoneKeys.exists()&&!scheduleBusy&&rule.editable&&rule.ready()&&rule.enabled!=null&&TimerEditor.validId(rule.id)&&(pair==null||pairedOn);
+        TimerEditor.Rows mirrorEdit=TimerEditor.mirrorEditCandidate(scheduleBook,rule);
+        String editReason=identified?TimerEditor.editBlocker(scheduleBook,rule,pair):TimerEditor.MIRROR_UNVERIFIED;
+        boolean isOn=Boolean.TRUE.equals(rule.on),activeOn=isOn&&Boolean.TRUE.equals(rule.enabled);
+        boolean canManage=identified&&!demoMode()&&phoneKeys.exists()&&!scheduleBusy&&
+            (isOn?activeOn||pairedOn&&TimerEditor.editablePair(pair):pair==null);
         LinearLayout card=box(WHITE,LINE,8);body.addView(card);gap(body,7);
         LinearLayout summary=col();summary.setPadding(d(6),d(1),d(6),d(2));summary.setMinimumHeight(d(48));summary.setFocusable(true);
         summary.setBackground(bg(SOFT,11,0));
@@ -967,7 +992,7 @@ public final class MainActivity extends Activity {
         LinearLayout primary=row();primary.setGravity(Gravity.CENTER_VERTICAL);card.addView(primary);
         primary.addView(summary,new LinearLayout.LayoutParams(0,-2,1));
         TextView first=label(scheduleTime(rule),25,INK,true,false);summary.addView(first);
-        boolean canToggle=canManage&&(Boolean.TRUE.equals(rule.enabled)||editReason.isEmpty()||Boolean.FALSE.equals(rule.on)&&ScheduleBook.ISRAEL.equals(rule.zone));
+        boolean canToggle=canManage&&(!isOn||activeOn||TimerEditor.ordered(pair));
         String title=kind+(canToggle?"":" · "+scheduleState(rule));
         summary.addView(label(title,14,Boolean.TRUE.equals(rule.enabled)?GREEN:MUTED,true,false));
         if(grouped){
@@ -1001,15 +1026,17 @@ public final class MainActivity extends Activity {
         detail.addView(label(line,15,MUTED,false,false));
         if(canManage){
             boolean edit=editReason.isEmpty();
-            if(edit)detail.addView(button("עריכה",17,GREEN,WHITE,0,48,()->{resetDraft(rule);go("scheduleDraft");}),new LinearLayout.LayoutParams(-1,-2));
+            if(edit)detail.addView(button("עריכה",17,GREEN,WHITE,0,48,()->{resetDraft(rule);draftMirrorOff=mirrorEdit==null?null:mirrorEdit.off;go("scheduleDraft");}),new LinearLayout.LayoutParams(-1,-2));
             if(TimerEditor.canCompletePair(scheduleBook,rule))addButton(detail,"הוספת הדלקה לכיבוי זה",WHITE,GREEN,LINE,48,()->{
                 resetDraft(rule);draftCompletePair=true;draftOffOnly=false;go("scheduleDraft");
             });
             if(canToggle){
                 boolean active=Boolean.TRUE.equals(rule.enabled);gap(detail,4);
-                detail.addView(button(active?(pairedOn?"השבתת הדלקה בלבד":"השבתה"):"הפעלה",16,WHITE,GREEN,LINE,48,()->confirmSchedule(active?TimerEditor.Change.DISABLE:TimerEditor.Change.ENABLE,rule,null)),new LinearLayout.LayoutParams(-1,-2));
+                detail.addView(button(active?(isOn?"השבתת הדלקה בלבד":"השבתה"):"הפעלה",16,WHITE,GREEN,LINE,48,()->confirmSchedule(active?TimerEditor.Change.DISABLE:TimerEditor.Change.ENABLE,rule,null)),new LinearLayout.LayoutParams(-1,-2));
             }
-            gap(detail,4);detail.addView(button(pairedOn?"מחיקת הדלקה בלבד":"מחיקה",16,WHITE,RED,LINE,48,()->confirmSchedule(TimerEditor.Change.DELETE,rule,null)),new LinearLayout.LayoutParams(-1,-2));
+            if(!isOn||TimerEditor.ordered(pair)){
+                gap(detail,4);detail.addView(button(pairedOn?"מחיקת הדלקה בלבד":"מחיקה",16,WHITE,RED,LINE,48,()->confirmSchedule(TimerEditor.Change.DELETE,rule,null)),new LinearLayout.LayoutParams(-1,-2));
+            }
         }
         String spoken=(grouped?"זוג הדלקה וכיבוי · ":"")+kind+" · "+scheduleTime(rule)+" · "+scheduleState(rule)+" · "+scheduleDays(rule)+(grouped?" · כיבוי "+scheduleTime(pair.off)+" · "+scheduleState(pair.off):"")+" · "+actionHint;
         setScheduleDisclosure(summary,detail,spoken);
@@ -1042,7 +1069,7 @@ public final class MainActivity extends Activity {
         info(title,text.toString());
     }
     private void resetDraft(ScheduleBook.Rule selected){
-        draftSelected=selected;draftChecked=false;draftError="";draftResults=null;draftOnce=false;draftOffOnly=false;draftCompletePair=false;draftDate=null;draftStart=draftEnd=null;
+        draftOpening=scheduleBook;draftSelected=selected;draftMirrorOff=null;draftChecked=false;draftError="";draftResults=null;draftOnce=false;draftOffOnly=false;draftCompletePair=false;draftDate=null;draftStart=draftEnd=null;
         Arrays.fill(draftDays,false);
         if(selected==null||scheduleBook==null)return;
         TimerEditor.Rows pair=TimerEditor.pairFor(scheduleBook,selected);
@@ -1107,7 +1134,7 @@ public final class MainActivity extends Activity {
         if(!draftChecked)return;
         List<String> reasons=new ArrayList<>();TimerEditor.Plan plan=checkedDraft(reasons);
         if(!reasons.isEmpty()){infoAt(draftResults,"אי אפשר לשמור כרגע",String.join("\n",reasons)+"\nלא נשלחה בקשה לשנות תזמון.");return;}
-        String warning=TimerEditor.offWarning(plan,scheduleBook,draftSkip(),Instant.now(),cooldownMinutes());
+        String warning=TimerEditor.planWarning(plan,draftOpening,draftSkip(),Instant.now(),cooldownMinutes());
         infoAt(draftResults,warning.isEmpty()?"הטופס תקין":"בדקו לפני שמירה",warning.isEmpty()?"עדיין לא נשמר דבר. לפני כתיבה האפליקציה תבדוק שוב את Tuya.":warning);
     }
     private void scheduleDialog(String title,String message){
@@ -1134,7 +1161,7 @@ public final class MainActivity extends Activity {
     private Set<String> draftSkip(){
         Set<String> skip=new HashSet<>();
         if(draftSelected!=null){
-            skip.add(draftSelected.id);TimerEditor.Rows pair=scheduleBook==null?null:TimerEditor.pairFor(scheduleBook,draftSelected);
+            skip.add(draftSelected.id);TimerEditor.Rows pair=draftOpening==null?null:TimerEditor.pairFor(draftOpening,draftSelected);
             if(pair!=null)skip.add(pair.off.id);
         }
         return skip;
@@ -1148,8 +1175,10 @@ public final class MainActivity extends Activity {
         if(!errors.isEmpty())return null;
         String prefix=TimerEditor.prefix(draftSelected);if(prefix==null)prefix=TimerEditor.newPrefix();
         TimerEditor.Plan plan=new TimerEditor.Plan(prefix,draftOnce?null:days.toString(),draftOnce?draftDate:null,draftStart,draftEnd,!draftOffOnly);
-        ScheduleBook snapshot=scheduleBook==null||SystemClock.elapsedRealtime()-scheduleFetched>60000?new ScheduleBook(Collections.emptyList(),false):scheduleBook;
-        errors.addAll(TimerEditor.validate(plan,snapshot,draftSkip(),Instant.now(),cooldownMinutes()));
+        ScheduleBook snapshot=draftOpening==null?new ScheduleBook(Collections.emptyList(),false):draftOpening;
+        if(TimerEditor.exactWriteView(snapshot)&&draftMirrorOff==null)snapshot=TimerEditor.validationView(snapshot);
+        errors.addAll(draftMirrorOff==null?TimerEditor.validate(plan,snapshot,draftSkip(),Instant.now(),cooldownMinutes()):
+            TimerEditor.validateMirrorDraft(plan,snapshot,draftSelected,draftMirrorOff,Instant.now(),cooldownMinutes()));
         return plan;
     }
     private void chooseDate(){
@@ -1170,29 +1199,47 @@ public final class MainActivity extends Activity {
         String blocker=scheduleWriteBlocker();
         if(!blocker.isEmpty()){scheduleDialog("אי אפשר לשמור כרגע",blocker);return;}
         if(!resumed)return;
+        final ScheduleBook opening=change==TimerEditor.Change.SAVE||change==TimerEditor.Change.COMPLETE_PAIR?draftOpening:scheduleBook;
+        String identification=scheduleBlockReason(opening);
+        if(!identification.isEmpty()){
+            scheduleDialog("אי אפשר לשמור כרגע",identification+"\nלא נשלחה בקשה לשנות תזמון.");return;
+        }
+        ScheduleBook.Rule expectedMirrorOff=change==TimerEditor.Change.SAVE&&row!=null?draftMirrorOff:null;
         String title, message;
         if(change==TimerEditor.Change.SAVE||change==TimerEditor.Change.COMPLETE_PAIR){
             title=change==TimerEditor.Change.COMPLETE_PAIR?"להוסיף רק הדלקה?":row==null?"לשמור ב־Tuya?":"לעדכן את התזמון ב־Tuya?";
             String when=plan.off.date==null?ScheduleBook.days(plan.off.mask):bidi(plan.off.date.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu",Locale.US)));
             message=when+" · שעון ישראל\n"+(plan.on==null?"": "הדלקה: "+bidi(ScheduleBook.time(plan.on.clock))+"\n")+"כיבוי: "+bidi(ScheduleBook.time(plan.off.clock));
             if(change==TimerEditor.Change.COMPLETE_PAIR)message+="\nהכיבוי הקיים נשאר ללא שינוי.";
-            else if(row!=null&&scheduleBook!=null){
-                TimerEditor.Rows old=TimerEditor.pairFor(scheduleBook,row);
+            else if(row!=null){
+                TimerEditor.Rows old=TimerEditor.pairFor(opening,row);
                 String was=old==null?"כיבוי "+bidi(ScheduleBook.time(row.clock)):
                     "הדלקה "+bidi(ScheduleBook.time(old.on.clock))+", כיבוי "+bidi(ScheduleBook.time(old.off.clock));
                 message="לפני: "+was+"\n\nאחרי: "+message;
             }
+            if(expectedMirrorOff!=null)message+=Boolean.TRUE.equals(row.enabled)?
+                "\n\nההדלקה תושבת זמנית. נבדוק בשתי הרשימות שההדלקה מושבתת והכיבוי הישן פעיל. נחדש את ההדלקה רק אחרי אימות הכיבוי החדש. אם יש תקלה, בדקו אם ההדלקה פעילה או מושבתת.":
+                "\n\nההדלקה כבר מושבתת. העריכה לא תפעיל אותה מחדש.";
+            else if(row==null&&plan.on!=null)message+="\n\nתחילה יישמר הכיבוי. ההדלקה תישמר רק אחרי שנמצא כיבוי פעיל בשתי הרשימות.";
+            String warn=TimerEditor.planWarning(plan,opening,draftSkip(),Instant.now(),cooldownMinutes());
+            if(!warn.isEmpty())message+="\n\n"+warn;
             if(plan.on!=null)message+="\n\n"+TimerEditor.RISK;
-            else{
-                String warn=TimerEditor.offWarning(plan,scheduleBook,draftSkip(),Instant.now(),cooldownMinutes());
-                if(!warn.isEmpty())message+="\n\n"+warn;
-            }
         }else if(change==TimerEditor.Change.ENABLE){
             title="להפעיל תזמון ב־Tuya?";
             message=Boolean.TRUE.equals(row.on)?TimerEditor.RISK:"הפעולה מאפשרת כיבוי עתידי. היא לא מכבה את המתג עכשיו.";
+            TimerEditor.Rows pair=TimerEditor.pairFor(opening,row);
+            if(Boolean.TRUE.equals(row.on)&&TimerEditor.ordered(pair)){
+                String warning=TimerEditor.planWarning(TimerEditor.planFor(pair),opening,TimerEditor.excluded(pair.on,pair.off),Instant.now(),cooldownMinutes());
+                if(!warning.isEmpty())message=warning+"\n\n"+message;
+            }
         }else if(change==TimerEditor.Change.DISABLE){
             title="להשבית תזמון?";
-            message=Boolean.TRUE.equals(row.on)?"ההדלקה תושבת. הכיבוי של הזוג, אם קיים, יישאר ברשימה. הפעולה לא מכבה את המתג עכשיו.":"הפעולה תשבית את פקודת הכיבוי העתידית, ולא תשנה את מצב המתג עכשיו.";
+            if(Boolean.TRUE.equals(row.on)){
+                title="להשבית רק את ההדלקה?";
+                TimerEditor.Rows pair=TimerEditor.pairFor(opening,row);
+                message="הדלקות עתידיות מהשורה הזאת יושבתו. לא נשלח שינוי לאף שורת כיבוי. הפעולה לא מכבה את הדוד עכשיו."+
+                    (TimerEditor.ordered(pair)?"":" לא נמצא כיבוי שתואם לשעות ולימים שלה. אם יש ספק, כבו את הדוד במתג הפיזי.");
+            }else message="הפעולה תשבית את פקודת הכיבוי העתידית, ולא תשנה את מצב המתג עכשיו.";
         }else{
             title="למחוק תזמון לצמיתות?";
             String when=row.oneDay==null?ScheduleBook.days(row.mask):bidi(row.oneDay.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu",Locale.US)));
@@ -1204,9 +1251,9 @@ public final class MainActivity extends Activity {
                 (start?" כיבויים מתוזמנים יישארו ברשימה.":" לפני מחיקת כיבוי, ודאו במתג הפיזי שהוא כבוי ושהכיבוי הזה לא נדרש.");
         }
         new AlertDialog.Builder(this).setTitle(title).setMessage(message).setNegativeButton("ביטול",null)
-            .setPositiveButton("אישור",(d,w)->writeSchedule(change,row,plan)).show();
+            .setPositiveButton("אישור",(d,w)->writeSchedule(change,row,plan,opening)).show();
     }
-    private void writeSchedule(TimerEditor.Change change,ScheduleBook.Rule row,TimerEditor.Plan plan){
+    private void writeSchedule(TimerEditor.Change change,ScheduleBook.Rule row,TimerEditor.Plan plan,ScheduleBook opening){
         if(!resumed)return;
         String blocker=scheduleWriteBlocker();
         if(!blocker.isEmpty()||!OfflineMode.beginRead(prefs)){
@@ -1217,36 +1264,59 @@ public final class MainActivity extends Activity {
         scheduleBusy=true;scheduleFeedback="";draftError="";int epoch=scheduleEpoch,min=cooldownMinutes();render();
         cloudWorker.execute(()->{
             TuyaClient.Keys keys=null;TuyaClient.Session session=null;ScheduleBook latest=null;
-            boolean saved=false,attempted=false,pairIncomplete=false;String message;
+            boolean saved=false,attempted=false;String message;
             try{
                 keys=phoneKeys.load();session=cloudClient.open(keys);
-                latest=TimerEditor.apply(session,change,row,plan,Clock.systemUTC(),min);
+                latest=session.updateSchedules(change,opening,row,plan,scheduleHistory(),Clock.systemUTC(),min);
                 saved=true;
-                message=change==TimerEditor.Change.DELETE?"התזמון נמחק. השינוי אומת ברשימה המשותפת עם Smart Life.":"נשמר ב־Tuya. השינוי אומת ברשימה המשותפת עם Smart Life; ביצוע פיזי לא אומת.";
+                message=!session.timerWriteAttempted()?"לא נדרש שינוי. המצב תואם לבחירה.":
+                    change==TimerEditor.Change.DELETE?"השורה שנבחרה הוסרה משתי הרשימות.":"השינוי אומת בשתי רשימות התזמונים. ביצוע פיזי לא אומת.";
             }catch(Exception e){
-                if(session!=null){attempted=session.timerWriteAttempted();try{latest=session.schedules();}catch(Exception ignored){}}
-                message=e instanceof TimerEditor.Blocked?e.getMessage():keys==null?"לא ניתן לקרוא את פרטי החיבור מהטלפון. בדקו את הגדרות החיבור.":scheduleIssue(e);
-                pairIncomplete=attempted&&(change==TimerEditor.Change.COMPLETE_PAIR||change==TimerEditor.Change.SAVE&&row==null)&&plan!=null&&plan.on!=null;
-                if(pairIncomplete)message+="\n"+TimerEditor.observedPair(plan,latest);
-                else message+=attempted?"\nהשינוי לא אומת במלואו. ייתכן שהרשימה השתנתה. בדקו אותה לפני ניסיון נוסף.":"\nלא נשלחה בקשה לשנות תזמון.";
-                if(attempted&&latest==null)message+=" אם הרשימה לא נטענת, בדקו את התזמונים ב־Smart Life ואת המתג הפיזי לפי הצורך.";
+                if(session!=null){
+                    attempted=session.timerWriteAttempted();
+                    try{latest=session.reviewSchedules(scheduleHistory(),Clock.systemUTC());}catch(Exception ignored){}
+                }
+                message=keys==null?"לא ניתן לקרוא את פרטי החיבור מהטלפון. לא נשלחה בקשה לשנות תזמון.":TimerEditor.mutationFailure(e,attempted);
             }finally{if(keys!=null)keys.clear();OfflineMode.endRead();}
-            ScheduleBook loaded=latest;String feedback=message;boolean keepDraft=!saved&&!attempted,showPartialPair=pairIncomplete;
+            ScheduleBook loaded=latest;String feedback=message;boolean keepDraft=!saved&&!attempted,showFailure=attempted&&!saved;
             handler.post(()->{
                 if(isDestroyed())return;
                 scheduleBusy=false;if(demoMode()||epoch!=scheduleEpoch)return;
                 scheduleBook=loaded;scheduleNote="";scheduleFeedback=feedback;scheduleFetched=loaded==null?-1:SystemClock.elapsedRealtime();
                 if("scheduleDraft".equals(screen)&&keepDraft){draftError=feedback;render();scheduleDialog("אי אפשר לשמור כרגע",feedback);}
                 else if("scheduleDraft".equals(screen)||"schedules".equals(screen)){
-                    screen="schedules";render();if(showPartialPair)scheduleDialog("שמירת הזוג לא אומתה",feedback);
+                    screen="schedules";render();
+                    if(showFailure)scheduleFailureDialog(feedback);
+                    else if(keepDraft)scheduleDialog("לא בוצע שינוי",feedback);
                 }
             });
         });
     }
-    private void loadSchedules(boolean logs){
+    private void schedulePendingHelp(){
+        String summary="הדוד שלי · בקשת תזמון שלא אומתה";
+        try{ScheduleEvidence.Pending pending=ScheduleEvidence.read(scheduleHistory()).pending;
+            if(pending!=null)summary=pending.supportSummary();
+        }catch(java.io.IOException ignored){} // Local help stays available even if evidence cannot be read.
+        final String copy=summary;
+        new AlertDialog.Builder(this).setTitle("עזרה בשינוי שלא אומת")
+            .setMessage("אם יש ספק שהדוד דולק, כבו במתג הפיזי. כיבוי עכשיו לא מבטל הדלקות עתידיות.\n\n"+
+                "אם הרענון לא עזר, העתיקו את הפרטים והעבירו למי שהגדיר את המתג. בקשו ממנו לבדוק מה מתוזמן ב־Smart Life ומה אפשר לאמת מול תמיכת Tuya. עד אז, אל תסמכו על התזמון. אם יש חשש להדלקה עתידית, בקשו מחשמלאי דרך בטוחה למנוע אותה.\n\n"+
+                "שינויים נשארים חסומים עד לאימות. אל תמחקו את נתוני האפליקציה: זה לא מבטל תזמונים בענן.\n\n"+copy)
+            .setNegativeButton("סגירה",null).setPositiveButton("העתקת פרטים",(d,w)->{
+                ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("הדוד שלי",copy));Toast.makeText(this,"הפרטים הועתקו",Toast.LENGTH_SHORT).show();}
+            }).show();
+    }
+    private void scheduleFailureDialog(String message){
+        if(!resumed||isFinishing()||isDestroyed())return;
+        new AlertDialog.Builder(this).setTitle("השינוי לא אומת").setMessage(message+"\nביצוע פיזי לא אומת. לכיבוי באפליקציה: לחצו לחיצה ארוכה על ׳כבה עכשיו׳ במסך המתג. כיבוי עכשיו אינו מבטל הדלקות עתידיות.")
+            .setNegativeButton("חזרה לרשימה",null).setPositiveButton("למסך המתג",(d,w)->go("cloud")).show();
+    }
+    private void loadSchedules(boolean logs){loadSchedules(logs,false);}
+    private void loadSchedules(boolean logs,boolean reviewNow){
         if(demoMode()||!phoneKeys.exists()||!resumed)return;
         long now=SystemClock.elapsedRealtime(),last=logs?logsFetched:scheduleFetched;
-        if(last>=0&&now-last<4000)return;
+        if(!reviewNow&&last>=0&&now-last<4000)return;
         if(scheduleBusy||cloudBusy||secretBusy||!OfflineMode.beginRead(prefs)){
             Toast.makeText(this,"פעולה קודמת עדיין מתבצעת. אפשר לרענן בעוד רגע.",Toast.LENGTH_SHORT).show();return;
         }
@@ -1263,7 +1333,9 @@ public final class MainActivity extends Activity {
                     long end=System.currentTimeMillis(),start=end-ScheduleBook.LOG_WINDOW_MS;
                     try{states=session.operationLog(start,end,7);}catch(Exception e){reportError=scheduleIssue(e);}
                     try{timing=session.operationLog(start,end,10);}catch(Exception e){timingError=scheduleIssue(e);}
-                }else book=session.schedules();
+                }else{
+                    book=session.reviewSchedules(scheduleHistory(),Clock.systemUTC());
+                }
             }catch(Exception e){listError=reportError=timingError=scheduleIssue(e);}
             finally{if(keys!=null)keys.clear();OfflineMode.endRead();}
             final ScheduleBook parsed=book;final ScheduleBook.Log parsedSwitch=states,parsedTiming=timing;
