@@ -121,7 +121,7 @@ public class ScheduleScreensTest {
     }
 
     @Test public void aHeatingScheduleIsOneCardWithBothTimes() throws Exception {
-        tuya.add("Boiler", "05:30", "0111110", true, 45 * 60, 1);
+        tuya.heating("05:30", "0111110", 45 * 60, 1);
         openList();
         shown(range("05:30", "06:15"));
         shown("חימום 45 דקות · פעיל");
@@ -138,22 +138,24 @@ public class ScheduleScreensTest {
         capture("empty");
     }
 
-    @Test public void creatingFromTheFormSavesOneTimerWithBothCommands() throws Exception {
+    @Test public void creatingFromTheFormSavesOneGroupWithBothCutoffs() throws Exception {
         switchTakesBoth(true);
         openList();
         tap("תזמון חדש");
         tap("ראשון");
         time("הדלקה: ", 5, 30);
         time("כיבוי: ", 6, 15);
-        shown("45 דקות");
+        shown("45 דקות · כיבוי גיבוי ב־\u206606:17\u2069");
         capture("form");
         tap("שמירה");
         assertTrue(dialogText(), dialogText().contains("חימום 45 דקות"));
+        assertTrue(dialogText(), dialogText().contains("כיבוי גיבוי מהענן: \u206606:17\u2069"));
         assertTrue("Nothing is sent before the confirmation", tuya.writes.isEmpty());
         accept();
         assertEquals(Collections.singletonList("POST "), tuya.writes);
         assertEquals(1, tuya.groups.size());
-        assertEquals(2, tuya.groups.values().iterator().next().getJSONArray("functions").length());
+        assertEquals(2, tuya.groups.values().iterator().next().size());
+        assertEquals(2, tuya.groups.values().iterator().next().get(0).getJSONArray("functions").length());
         assertEquals("schedules", a.screen);
         shown(range("05:30", "06:15"));
         shown("התזמון נשמר ב־Tuya.");
@@ -197,7 +199,9 @@ public class ScheduleScreensTest {
         assertEquals("בחרו שעת כיבוי.", dialogText());
         dialog().dismiss();
         time("כיבוי: ", 0, 15);
-        shown("45 דקות · הכיבוי למחרת");
+        tap("שמירה");
+        assertTrue(dialogText(), dialogText().contains("באותו יום"));
+        dialog().dismiss();
         tap("חד־פעמי");
         tap("שמירה");
         assertEquals("בחרו תאריך.", dialogText());
@@ -234,21 +238,21 @@ public class ScheduleScreensTest {
     }
 
     @Test public void togglingAsksFirstAndChangesOnlyThatRow() throws Exception {
-        String id = tuya.add("Boiler", "05:30", EVERY_DAY, true, 2700, 1);
-        String other = tuya.add("Evening", "19:00", EVERY_DAY, true, 1800, 1);
+        String id = tuya.heating("05:30", EVERY_DAY, 2700, 1);
+        String other = tuya.heating("19:00", EVERY_DAY, 1800, 1);
         openList();
         tap("השבתה");
         assertTrue(tuya.writes.isEmpty());
         accept();
-        assertEquals(0, tuya.groups.get(id).getInt("status"));
-        assertEquals(1, tuya.groups.get(other).getInt("status"));
+        assertEquals(Arrays.asList(0, 0), tuya.status(id));
+        assertEquals(Arrays.asList(1, 1), tuya.status(other));
         shown("חימום 45 דקות · מושבת");
         shown("התזמון הושבת.");
     }
 
     @Test public void editingKeepsTheKindAndUpdatesInPlace() throws Exception {
         switchTakesBoth(true);
-        String id = tuya.add("Boiler", "05:30", EVERY_DAY, true, 2700, 1);
+        String id = tuya.heating("05:30", EVERY_DAY, 2700, 1);
         openList();
         tap("עריכה");
         assertNull("The kind of a saved schedule is fixed", find("כיבוי בלבד"));
@@ -256,7 +260,7 @@ public class ScheduleScreensTest {
         tap("שמירה");
         accept();
         assertEquals(1, tuya.groups.size());
-        assertEquals(3600, tuya.groups.get(id).getJSONArray("functions").getJSONObject(1).getInt("value"));
+        assertEquals(3600, tuya.groups.get(id).get(0).getJSONArray("functions").getJSONObject(1).getInt("value"));
         shown(range("05:30", "06:30"));
     }
 
@@ -271,12 +275,13 @@ public class ScheduleScreensTest {
         tap("שמירה");
         accept();
         assertTrue(dialogText(), dialogText().contains("הושבת"));
-        assertEquals(0, tuya.groups.values().iterator().next().getInt("status"));
+        assertEquals(0, tuya.groups.values().iterator().next().get(0).getInt("status"));
         shown("הדלקה · מושבת");
     }
 
-    @Test public void theOutageSettingIsExplainedInTheListAndBeforeSaving() throws Exception {
+    @Test public void heatingIsBlockedUntilTheSwitchStaysOffAfterAnOutage() throws Exception {
         switchTakesBoth(true);
+        tuya.outage = "memory";
         start(false);
         a.snapshot = new TuyaClient.Snapshot(false, 1, 1, 0, "memory");
         a.go("schedules");
@@ -288,7 +293,36 @@ public class ScheduleScreensTest {
         time("הדלקה: ", 5, 30);
         time("כיבוי: ", 6, 15);
         tap("שמירה");
-        assertTrue(dialogText().contains(ScheduleScreens.AFTER_OUTAGE));
+        assertEquals(ScheduleService.OUTAGE, dialogText());
+        dialog().dismiss();
+        a.go("schedules");
+        tap(ScheduleScreens.STAY_OFF);
+        accept();
+        assertEquals("off", tuya.outage);
+        assertNull(find(ScheduleScreens.AFTER_OUTAGE));
+        shown("המתג אישר");
+    }
+
+    @Test public void meetingWindowsAreRefusedInTheForm() throws Exception {
+        switchTakesBoth(true);
+        tuya.heating("06:16", EVERY_DAY, 1800, 1);
+        openList();
+        tap("תזמון חדש");
+        tap("ראשון");
+        time("הדלקה: ", 5, 30);
+        time("כיבוי: ", 6, 15);
+        tap("שמירה");
+        assertTrue(dialogText(), dialogText().contains("נפגש"));
+        assertTrue(tuya.writes.isEmpty());
+    }
+
+    @Test public void aScheduleThatLostItsBackupIsMarked() throws Exception {
+        String id = tuya.heating("05:30", EVERY_DAY, 2700, 1);
+        tuya.groups.get(id).remove(0);
+        openList();
+        shown("אין כיבוי גיבוי");
+        shown("השבתה");
+        capture("no-backup");
     }
 
     @Test public void demoNeverContactsTuya() throws Exception {

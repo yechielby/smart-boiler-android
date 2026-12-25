@@ -7,16 +7,25 @@ import java.util.*;
 final class ScheduleRules {
     private ScheduleRules() {}
 
-    /** What the person should know before saving. Overlaps are allowed: every heating row has its own cutoff. */
+    /**
+     * The first heating window that runs into this one, or null. One window's cutoffs would stop the
+     * other, so windows may not meet, backup OFF included.
+     */
+    static Schedule conflict(Schedule plan, List<Schedule> rows, Set<String> replaced, Instant now) {
+        for (Schedule other : rows)
+            if (plan.heats() && other.heats() && other.enabled && !replaced.contains(other.id) && meets(plan, other, now)) return other;
+        return null;
+    }
+
+    /** What the person should know before saving. */
     static List<String> warnings(Schedule plan, List<Schedule> rows, Set<String> replaced, Instant now) {
         List<String> warnings = new ArrayList<>();
         for (Schedule other : rows) {
-            if (!other.enabled || replaced.contains(other.id) || !meets(plan, other, now)) continue;
+            if (!other.enabled || plan.heats() && other.heats() || replaced.contains(other.id) || !meets(plan, other, now)) continue;
             String at = "\u2066" + Schedule.time(other.start) + "\u2069";
             if (other.on == null) warnings.add("יש פקודה לא מוכרת בשעה " + at + " בזמן החימום.");
             else if (!other.heats()) warnings.add("הכיבוי הקיים ב־" + at + " יקטע את החימום.");
-            else if (!plan.heats()) warnings.add("הכיבוי יקטע את החימום שמתחיל ב־" + at + ".");
-            else warnings.add("חופף לחימום שמתחיל ב־" + at + ". ההדלקה המאוחרת מתחילה ספירה חדשה, והכיבוי יהיה לפיה.");
+            else warnings.add("הכיבוי יקטע את החימום שמתחיל ב־" + at + ".");
         }
         return warnings;
     }
@@ -28,7 +37,7 @@ final class ScheduleRules {
         List<Instant> others = other.starts(from, until);
         for (Instant a : plan.starts(from, until)) {
             for (Instant b : others) {
-                if (a.equals(b) || a.isBefore(b.plusSeconds(other.seconds)) && b.isBefore(a.plusSeconds(plan.seconds))) return true;
+                if (!a.isAfter(b.plus(other.span())) && !b.isAfter(a.plus(plan.span()))) return true;
             }
         }
         return false;

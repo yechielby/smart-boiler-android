@@ -1,4 +1,4 @@
-# הדוד שלי · 0.33
+# הדוד שלי · 0.34
 
 [מדריך מהיר בעברית](GUIDE.he.md)
 
@@ -16,28 +16,38 @@
 
 ## תזמונים לפי ימים ושעות
 
-**תזמון חימום הוא פקודה אחת.** הוא נשמר ב־Tuya כתזמון יחיד שמכיל הדלקה יחד עם ספירה לאחור לכיבוי. כשהוא מופעל, המתג אמור לקבל את שתיהן יחד ולספור את הזמן בעצמו. אין יותר זוג של הדלקה וכיבוי שצריך להתאים, לאמת ולשמור מסונכרן.
+**לכל הדלקה מתוזמנת יש שני כיבויים, והם נשמרים יחד איתה כתזמון אחד ב־Tuya.**
+
+| שכבה | מתי היא מכבה | מה היא מכסה |
+|---|---|---|
+| ספירה לאחור במתג | בסוף החימום | המתג סופר בעצמו, ולכן היא מיועדת לעבוד גם כשהאינטרנט נופל אחרי ההדלקה |
+| כיבוי גיבוי מהענן | 2 דקות אחרי הסוף | הספירה נמחקה או לא פעלה, והמתג מחובר |
+| המתג נשאר כבוי כשהחשמל חוזר | אחרי הפסקת חשמל | החימום לא חוזר לפעול לבד |
+
+ההדלקה ושני הכיבויים נמצאים בקבוצה אחת ב־Tuya. לכן הם נשמרים, משתנים, מושבתים ונמחקים יחד, ואין שני תזמונים נפרדים שצריך להתאים. תזמון חימום לא נשמר לפני שהמתג מדווח שהוא נשאר כבוי אחרי הפסקת חשמל.
 
 1. כבו את ״מצב הדגמה״. לפני תזמון החימום הראשון, הדליקו פעם אחת מהמסך הראשי לזמן קצר, כשאתם ליד המתג. כך האפליקציה בודקת שהמתג מקבל הדלקה וספירה בפקודה אחת. עד אז אפשר לשמור רק ״כיבוי בלבד״.
 2. פתחו ״תזמונים״ ← ״תזמון חדש״, ובחרו ימים או ״חד־פעמי״ עם תאריך. השעות לפי שעון ישראל.
-3. בחרו שעת הדלקה ושעת כיבוי. כיבוי מוקדם מההדלקה פירושו למחרת. נדרשות לפחות 4 דקות חימום (או זמן ההמתנה שהגדרתם, אם הוא ארוך יותר), ולפחות 5 דקות עד המועד הקרוב.
-4. לחצו ״שמירה״ ואשרו. האפליקציה שולחת בקשת שמירה אחת וקוראת את הרשימה כדי לאשר ששתי הפקודות נשמרו. אם לא התקבל אישור, היא משביתה את התזמון ואומרת זאת.
+3. בחרו שעת הדלקה ושעת כיבוי. הכיבוי חייב להיות באותו יום, לא יאוחר מ־23:57. נדרשות לפחות 4 דקות חימום (או זמן ההמתנה שהגדרתם, אם הוא ארוך יותר), ולפחות 5 דקות עד המועד הקרוב.
+4. לחצו ״שמירה״ ואשרו. האפליקציה שולחת בקשת שמירה אחת וקוראת את הרשימה כדי לאשר שההדלקה ושני הכיבויים נשמרו. אם לא התקבל אישור, היא מנסה להשבית את התזמון ואומרת זאת.
 
-חפיפה בין תזמונים מוצגת כאזהרה ואינה חוסמת. תזמון שנוצר מחוץ לאפליקציה בצורה שאינה מוכרת מוצג לקריאה בלבד.
+תזמוני חימום לא יכולים להיפגש, כי הכיבוי של אחד יקטע את השני. צריך להשאיר לפחות 3 דקות ביניהם. אי אפשר למחוק, להשבית או לערוך תזמון בזמן שהוא מחמם; כבו קודם את הדוד. אם שינו את הכיבוי ב־Smart Life, יופיע ״אין כיבוי גיבוי״. תזמון שנוצר מחוץ לאפליקציה בצורה שאינה מוכרת מוצג לקריאה בלבד.
 
 **תזמונים מגרסה 0.32 ומטה** ממשיכים לפעול ומסומנים ״תזמון בשיטה הישנה״. ״המרה לתזמון אחד״ שומרת ומאמתת קודם את התזמון החדש, ורק אז מוחקת את ההדלקה הישנה ואחריה את הכיבוי הישן. ההמרה אפשרית רק כשהמתג מדווח ככבוי. הדלקה ישנה אפשר להשבית, אבל לא להפעיל מחדש.
 
 **מה עדיין יכול להשתבש**
 
 - ההדלקה מגיעה מהענן. אם המתג לא מחובר באותו רגע, לא תהיה הדלקה.
-- הפסקת חשמל באמצע חימום עלולה למחוק את הספירה. אם המתג מוגדר לחזור למצב דולק או למצב הקודם, הדוד עלול לחזור לפעול בלי כיבוי. האפליקציה מזהירה כשזו ההגדרה. מומלץ לבחור ב־Smart Life שהמתג יישאר כבוי אחרי הפסקת חשמל.
-- שמירת שתי הפקודות בתזמון אחד נבדקה מול שרת Tuya, בתזמון חד־פעמי. הפעולה של המתג עצמו במועד התזמון עוד לא נבדקה. את התזמון הראשון בדקו כשאתם ליד המתג.
+- אם גם הספירה לא פעלה וגם המתג מנותק מהענן, הדוד עלול להישאר דולק.
+- בלילה של מעבר שעון, כיבוי הגיבוי של תזמון שבועי שחוצה את שעת המעבר עלול להגיע בזמן אחר מהמתוכנן.
+- אף אפליקציה לא יכולה לכבות מתג שהממסר שלו נתקע במצב דולק. לזה נדרשים מתג תקין או הגנה חשמלית נפרדת.
+- שמירה, שינוי, השבתה ומחיקה של קבוצה כזאת נבדקו מול שרת Tuya, בלי שהתזמון הופעל. הפעולה של המתג עצמו במועד התזמון ואחרי הפסקת חשמל עוד לא נבדקה. את התזמון הראשון בדקו כשאתם ליד המתג.
 
 ב״יומן 24 שעות״ מוצגים בנפרד תזמונים שהופעלו (סוג 10) ודיווחי המתג (סוג 7). דיווח של המתג אינו מדידה של גוף החימום.
 
 ## התקנה ובדיקה ראשונה
 
-- אם קובץ ההתקנה של 0.33 חתום באותו מפתח כמו הגרסה שמותקנת אצלכם, אפשר לעדכן בלי להסיר דבר. אם החתימה שונה, ודאו שיש לכם גישה ל־Access ID, ל־Access Secret ול־Device ID לפני הסרתה. הסרה מוחקת פרטים מקומיים, אבל לא תזמונים שכבר נשמרו ב־Tuya. אל תשלחו את ה־Access Secret בהודעה.
+- אם קובץ ההתקנה של 0.34 חתום באותו מפתח כמו הגרסה שמותקנת אצלכם, אפשר לעדכן בלי להסיר דבר. אם החתימה שונה, ודאו שיש לכם גישה ל־Access ID, ל־Access Secret ול־Device ID לפני הסרתה. הסרה מוחקת פרטים מקומיים, אבל לא תזמונים שכבר נשמרו ב־Tuya. אל תשלחו את ה־Access Secret בהודעה.
 - בהתקנה חדשה האפליקציה נפתחת במצב הדגמה. אחרי הזנת הפרטים כבו את ההדגמה, רעננו את מצב המתג והשוו אותו למתג הפיזי. פתחו גם את רשימת התזמונים ובדקו שאין פקודות לא צפויות.
 - הדליקו מהמסך הראשי לכמה דקות, הישארו ליד המתג, וודאו שהוא נכבה בסוף הספירה. לאחר מכן נסו תזמון חד־פעמי של 5 דקות, לפחות 10 דקות מראש, והישארו ליד המתג גם בהדלקה וגם בכיבוי. אם הכיבוי לא התרחש, כבו במתג הפיזי ואל תסתמכו על תזמונים. אל תבדקו בכוונה תקלת אינטרנט על דוד מחובר.
 
@@ -54,7 +64,7 @@
 
 בעת מעקב, האפליקציה בודקת בערך כל 10 שניות כל עוד היא פתוחה, ומחכה יותר לאחר תקלת חיבור. אם מדווח כיבוי עם טיימר, היא מנסה לבטל אותו; אם הספירה נעלמת כשהמתג עדיין מדווח כדולק או שאין דיווח, מוצגת התראה ונעשה ניסיון להשמיע צליל, בכפוף להגדרות המכשיר. מצב הדגמה עוצר את כל הבקשות והמעקב; אינו מכבה את הדוד או מבטל טיימר במתג.
 
-אובדן חשמל, רשת או סגירת האפליקציה עלולים למנוע אימות וכיבוי. סוף הספירה עשוי להפוך את מצב המתג, לא לכפות כיבוי. שינוי חיצוני בין קריאה לכתיבה עלול לבטל טיימר או להשאיר טיימר שידליק את הדוד בהמשך. קריאת Tuya מראה את מה שהמתג דיווח לענן, לא בדיקה פיזית. מגבלת ארבע הדקות חלה רק על פקודות האפליקציה. האפליקציה לא משנה את הגדרות החזרה לאחר הפסקת חשמל. תזמונים משתנים רק אחרי אישור במסך התזמונים.
+אובדן חשמל, רשת או סגירת האפליקציה עלולים למנוע אימות וכיבוי. סוף הספירה עשוי להפוך את מצב המתג, לא לכפות כיבוי. שינוי חיצוני בין קריאה לכתיבה עלול לבטל טיימר או להשאיר טיימר שידליק את הדוד בהמשך. קריאת Tuya מראה את מה שהמתג דיווח לענן, לא בדיקה פיזית. מגבלת ארבע הדקות חלה רק על פקודות האפליקציה. האפליקציה משנה את הגדרת החזרה לאחר הפסקת חשמל רק אחרי לחיצה ואישור במסך התזמונים. תזמונים משתנים רק אחרי אישור במסך התזמונים.
 
 ## English reference
 
@@ -66,13 +76,15 @@
 
 **Display name and icon.** Settings → Device type offers six presets and Other. Other has a custom name and twenty icons. These choices are cosmetic only and do not add device compatibility or change commands.
 
-**Schedules.** A heating schedule is one Tuya timer carrying two commands: `switch=true` and `countdown_1=<seconds>`. The switch is meant to receive both together and count down by itself, so there is no ON/OFF pair to match, verify or keep in sync. OFF-only schedules are a single `switch=false`. Choose weekly days or a one-off date in Israel time; an end time earlier than the start means the next day. Saving is one write followed by reading the list back. If the list does not confirm both commands, the app disables that timer and says so. Overlaps are shown as warnings.
+**Schedules.** Every scheduled start has two independent cutoffs, saved with it as one Tuya timer group. The ON task carries `switch=true` and `countdown_1=<seconds>`, so the switch counts down by itself. A second task in the same group sends a plain `switch=false` two minutes after the countdown ends. Tuya creates, changes, disables and deletes the group as a whole, so the cutoffs cannot be separated by the app. The backup comes after the countdown because an earlier OFF would leave the countdown running.
+
+The app saves a heating schedule only when the switch reports `relay_status=off`, meaning it stays off when power returns. A button on the schedules screen sets that. OFF-only schedules are a single `switch=false`. Choose weekly days or a one-off date in Israel time; the window must end by 23:57 on the same day. Saving is one write between two list reads. If the list does not confirm the start and both cutoffs, the app tries to disable the group and says so. Heating windows may not meet, backup included. A schedule cannot be changed while it is heating unless the switch reports OFF.
 
 Heating schedules can be saved only after one manual start has shown that this switch accepts ON and its countdown in one message. Timers the app does not understand are read-only. Pairs saved by 0.32 or older keep working, are marked as old, and can be converted: the new timer is saved and confirmed first, then the old ON is deleted, then the old OFF.
 
-**First use.** Compare the reported state to the physical switch. Start manually for a few minutes and stay until the countdown turns it off. Then try one short one-off schedule while next to the switch. Storing both commands in one timer was checked against the Tuya server with a one-off timer that was deleted before it ran. What the physical switch does when such a timer fires has not been checked yet. The tests in this repository use simulated devices and mocked Tuya responses.
+**First use.** Compare the reported state to the physical switch. Start manually for a few minutes and stay until the countdown turns it off. Then try one short one-off schedule while next to the switch. Creating, changing, disabling and deleting such a group was checked against the Tuya server; the trial timers were deleted before they ran. What the physical switch does when such a timer fires has not been checked yet. The tests in this repository use simulated devices and mocked Tuya responses.
 
-**Limits.** A cloud timer fires only if the switch is online. A power cut during heating can erase the countdown; if the switch is set to return to ON or to its previous state, heating can resume with no cutoff. The app warns about that setting but does not change it. This is not a safety device. Use the physical switch if unsure. Old and new cloud schedules do not stop in Demo or when uninstalling. This app cannot see all Smart Life routines. The app uses the classic `/v1.0/devices/{device_id}/timers` family, category `scheduleCategory` and boolean `switch`, with group-level writes. The countdown code comes from `GET /v1.0/devices/{device_id}/functions`. No new Android permissions or phone alarms.
+**Limits.** A cloud timer fires only if the switch is online. If the countdown fails and the switch is also offline when the backup is sent, heating can continue. On a clock-change night, the backup of a weekly schedule that spans the change can arrive at the wrong time. No app can turn off a relay that is stuck closed. This is not a safety device. Use the physical switch if unsure. Old and new cloud schedules do not stop in Demo or when uninstalling. This app cannot see all Smart Life routines. The app uses the classic `/v1.0/devices/{device_id}/timers` family, category `scheduleCategory` and boolean `switch`, with group-level writes. The countdown code comes from `GET /v1.0/devices/{device_id}/functions`. No new Android permissions or phone alarms.
 
 For manual controls, the app uses Tuya Central Europe: token GET, device-reported properties GET, and the documented property `/issue` POST. A timed start is a read, one message with `switch_1=true` and `countdown_1` equal to the selected minutes × 60, then fresh readback of both. If only the countdown is missing, it is sent once more by itself. If any step fails after the first write may have been sent, the app immediately attempts OFF and raises an alarm. It only clears the timer after reported OFF, so a possible cutoff is not removed while the relay may still be ON. The clock-side + and − controls read first, then write the reported remaining time plus or minus 300 seconds and check a new report. If subtraction would leave less than one minute, it instead offers OFF for explicit confirmation, checks the state again and respects the cooldown before sending OFF. In Demo, all buttons work against a local simulation and make no network requests. Normal OFF checks the cooldown first; long press skips the wait before OFF only. Neither cloud reports nor the countdown promise a physical cutoff. The app's foreground watch and phone alarm are not independent safety devices. The public test suite does not send live device commands. Inspect reported OFF against the physical switch before ever relying on timed cutoff.
 
@@ -86,8 +98,8 @@ For manual controls, the app uses Tuya Central Europe: token GET, device-reporte
 
 | File | Role |
 |---|---|
-| `Schedule` | One timer: times, days, validation, Tuya JSON in and out |
-| `ScheduleRules` | Overlap warnings and recognising old pairs |
+| `Schedule` | One timer group: start, two cutoffs, times, days, validation, Tuya JSON in and out |
+| `ScheduleRules` | Windows that meet, warnings and recognising old pairs |
 | `ScheduleService` | Save, convert, enable, delete, each confirmed by reading the list |
 | `ScheduleScreens` | Schedule list, form and log |
 | `BoilerControl` | Manual start, adjust and stop sequences |

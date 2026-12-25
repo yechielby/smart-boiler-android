@@ -16,21 +16,22 @@ public class ScheduleTest {
     private static LocalTime t(String time) { return LocalTime.parse(time); }
     private static Schedule heat(String start, String end, String days) { return Schedule.heating(t(start), t(end), days, null); }
     private static Schedule withId(Schedule s, String id, String name) {
-        return new Schedule(id, name, s.start, s.days, s.date, s.on, s.seconds, true, true);
+        return new Schedule(id, name, s.start, s.days, s.date, s.on, s.seconds, s.backedUp, true, true);
     }
     private static Schedule old(String id, String name, String time, String days, boolean on) {
-        return new Schedule(id, name, t(time), days, null, on, 0, true, true);
+        return new Schedule(id, name, t(time), days, null, on, 0, false, true, true);
     }
     private static Schedule parseOne(JSONArray functions) throws Exception {
         FakeTuya tuya = new FakeTuya();
-        tuya.groups.put("g1", tuya.timer("x", "06:00", "1000000", "00000000", functions, 1));
+        tuya.groups.put("g1", Collections.singletonList(tuya.timer("x", "06:00", "1000000", "00000000", functions, 1)));
         return tuya.open().list().rows.get(0);
     }
     private static JSONObject command(String code, Object value) throws Exception { return new JSONObject().put("code", code).put("value", value); }
 
-    @Test public void oneTimerCarriesOnAndCutoff() throws Exception {
+    @Test public void oneGroupCarriesOnWithItsCountdownAndABackupOff() throws Exception {
         JSONObject body = heat("06:00", "07:30", "1111100").json("countdown_1", NOW);
-        assertEquals(1, body.getJSONArray("instruct").length());
+        assertEquals(2, body.getJSONArray("instruct").length());
+        assertEquals("{\"time\":\"07:32\",\"functions\":[{\"code\":\"switch\",\"value\":false}]}", body.getJSONArray("instruct").getJSONObject(1).toString());
         JSONArray commands = body.getJSONArray("instruct").getJSONObject(0).getJSONArray("functions");
         assertEquals("[{\"code\":\"switch\",\"value\":true},{\"code\":\"countdown_1\",\"value\":5400}]", commands.toString());
         assertEquals("1111100", body.getString("loops"));
@@ -43,13 +44,44 @@ public class ScheduleTest {
         JSONObject task = body.getJSONArray("instruct").getJSONObject(0);
         assertEquals("20270702", task.getString("date"));
         assertEquals("[{\"code\":\"switch\",\"value\":false}]", task.getJSONArray("functions").toString());
+        JSONArray dated = Schedule.heating(t("12:00"), t("13:00"), null, LocalDate.of(2027, 7, 2)).json("countdown_1", NOW).getJSONArray("instruct");
+        assertEquals("20270702", dated.getJSONObject(0).getString("date")); assertEquals("20270702", dated.getJSONObject(1).getString("date"));
         assertEquals("+02:00", heat("06:00", "07:00", "1111111").json("countdown_1", NOW).getString("time_zone"));
     }
-    @Test public void windowMayCrossMidnight() {
-        Schedule night = heat("23:30", "01:00", "0000100");
-        assertEquals(5400, night.seconds);
-        assertEquals(t("01:00"), night.end());
-        assertEquals(Instant.parse("2027-01-21T21:30:00Z"), night.next(NOW));
+    @Test public void windowAndItsBackupStayInOneDay() {
+        assertTrue(heat("23:30", "01:00", "1111111").problem(NOW, 4).contains("באותו יום"));
+        assertTrue(heat("23:00", "23:58", "1111111").problem(NOW, 4).contains("באותו יום"));
+        assertEquals("", heat("23:00", "23:57", "1111111").problem(NOW, 4));
+    }
+    @Test public void windowIsRunningUntilItsBackupHasPassed() {
+        Schedule s = heat("05:00", "06:00", "0000100"); // NOW is Thursday 05:00.
+        assertFalse(s.running(NOW.minusSeconds(1))); assertTrue(s.running(NOW));
+        assertTrue(s.running(NOW.plusSeconds(3600 + 120))); assertFalse(s.running(NOW.plusSeconds(3600 + 121)));
+    }
+    @Test public void groupIsBackedUpOnlyWhenTheOffMatches() throws Exception {
+        FakeTuya tuya = new FakeTuya();
+        String id = tuya.heating("06:00", "1000000", 3600, 1);
+        Schedule row = tuya.open().list().rows.get(0);
+        assertEquals(1, tuya.open().list().rows.size());
+        assertTrue(row.backedUp); assertTrue(row.editable); assertEquals(t("07:02"), row.backupTime());
+        JSONObject off = tuya.groups.get(id).get(0);
+        for (Object[] change : new Object[][]{{"status", 0, 1}, {"time", "06:30", "07:02"}, {"loops", "0100000", "1000000"}}) {
+            off.put((String) change[0], change[1]);
+            row = tuya.open().list().rows.get(0);
+            assertFalse((String) change[0], row.backedUp); assertTrue(row.editable);
+            off.put((String) change[0], change[2]);
+        }
+        assertTrue(tuya.open().list().rows.get(0).backedUp);
+        off.put("status", 2); // The backup was deleted in Smart Life.
+        assertFalse(tuya.open().list().rows.get(0).backedUp);
+    }
+    @Test public void otherGroupsOfSeveralTimersAreReadOnly() throws Exception {
+        FakeTuya tuya = new FakeTuya();
+        String id = tuya.heating("06:00", "1000000", 3600, 1);
+        tuya.groups.get(id).add(tuya.timer("x", "09:00", "1000000", "00000000", new JSONArray().put(command("switch", true)), 1));
+        Schedule.Listing list = tuya.open().list();
+        assertEquals(3, list.rows.size());
+        for (Schedule row : list.rows) assertFalse(row.editable);
     }
     @Test public void firstDigitIsSunday() {
         assertEquals(Instant.parse("2027-01-24T04:00:00Z"), heat("06:00", "07:00", "1000000").next(NOW));
@@ -65,7 +97,7 @@ public class ScheduleTest {
     }
     @Test public void parsesNewOldAndUnknownCommands() throws Exception {
         Schedule paired = parseOne(new JSONArray().put(command("switch", true)).put(command("countdown", 3600)));
-        assertEquals(3600, paired.seconds); assertTrue(paired.editable); assertFalse(paired.needsSeparateOff());
+        assertEquals(3600, paired.seconds); assertTrue(paired.editable); assertFalse(paired.backedUp); assertFalse(paired.needsSeparateOff());
         assertTrue(parseOne(new JSONArray().put(command("switch_1", true))).needsSeparateOff());
         Schedule unknown = parseOne(new JSONArray().put(command("switch", true)).put(command("switch_2", true)));
         assertNull(unknown.on); assertFalse(unknown.editable);
@@ -80,26 +112,37 @@ public class ScheduleTest {
         tuya.add("gone", "07:00", "1000000", true, 600, 2);
         Schedule.Listing list = tuya.open().list();
         assertEquals(1, list.rows.size()); assertFalse(list.partial);
-        tuya.groups.get("g1").put("time", "26:00");
+        tuya.groups.get("g1").get(0).put("time", "26:00");
         list = tuya.open().list();
         assertTrue(list.rows.isEmpty()); assertTrue(list.partial);
         try { Schedule.parse(new JSONObject()); fail(); } catch (java.io.IOException expected) { }
     }
-    @Test public void overlapsWarnButTouchingWindowsAndOtherDaysDoNot() {
-        List<Schedule> rows = Collections.singletonList(withId(heat("07:00", "10:00", "0000010"), "g1", "x"));
-        Set<String> none = Collections.emptySet();
-        assertEquals(1, ScheduleRules.warnings(heat("08:00", "09:00", "0000010"), rows, none, NOW).size());
-        assertEquals(1, ScheduleRules.warnings(Schedule.offOnly(t("08:00"), "0000010", null), rows, none, NOW).size());
-        assertEquals(1, ScheduleRules.warnings(heat("23:00", "08:00", "0000100"), rows, none, NOW).size());
-        assertTrue(ScheduleRules.warnings(heat("10:00", "11:00", "0000010"), rows, none, NOW).isEmpty());
-        assertTrue(ScheduleRules.warnings(heat("08:00", "09:00", "0000001"), rows, none, NOW).isEmpty());
-        assertTrue(ScheduleRules.warnings(heat("08:00", "09:00", "0000010"), rows, Collections.singleton("g1"), NOW).isEmpty());
+    private static boolean conflict(Schedule plan, Schedule row, String... replaced) {
+        return ScheduleRules.conflict(plan, Collections.singletonList(row), new HashSet<>(Arrays.asList(replaced)), NOW) != null;
+    }
+    @Test public void heatingWindowsMayNotMeetIncludingTheBackup() {
+        Schedule friday = withId(heat("07:00", "10:00", "0000010"), "g1", "x");
+        assertTrue(conflict(heat("08:00", "09:00", "0000010"), friday));
+        assertTrue(conflict(heat("10:00", "11:00", "0000010"), friday));
+        assertTrue(conflict(heat("10:02", "11:00", "0000010"), friday));
+        assertFalse(conflict(heat("10:03", "11:00", "0000010"), friday));
+        assertTrue(conflict(heat("06:00", "06:58", "0000010"), friday));
+        assertFalse(conflict(heat("06:00", "06:57", "0000010"), friday));
+        assertFalse(conflict(heat("08:00", "09:00", "0000001"), friday));
+        assertFalse(conflict(heat("08:00", "09:00", "0000010"), friday, "g1"));
     }
     @Test public void farOneOffIsComparedWithWeeklyRows() {
-        List<Schedule> weekly = Collections.singletonList(withId(heat("07:00", "10:00", "1111111"), "g1", "x"));
+        Schedule weekly = withId(heat("07:00", "10:00", "1111111"), "g1", "x");
         Schedule later = Schedule.heating(t("08:00"), t("09:00"), null, LocalDate.of(2027, 5, 5));
-        assertEquals(1, ScheduleRules.warnings(later, weekly, Collections.emptySet(), NOW).size());
-        assertEquals(1, ScheduleRules.warnings(weekly.get(0), Collections.singletonList(withId(later, "g2", "y")), Collections.emptySet(), NOW).size());
+        assertTrue(conflict(later, weekly)); assertTrue(conflict(weekly, withId(later, "g2", "y")));
+    }
+    @Test public void anOffInsideAWindowIsAWarning() {
+        List<Schedule> heating = Collections.singletonList(withId(heat("07:00", "10:00", "0000010"), "g1", "x"));
+        Schedule off = Schedule.offOnly(t("08:00"), "0000010", null);
+        assertEquals(1, ScheduleRules.warnings(off, heating, Collections.emptySet(), NOW).size());
+        assertEquals(1, ScheduleRules.warnings(heating.get(0), Collections.singletonList(withId(off, "g2", "y")), Collections.emptySet(), NOW).size());
+        assertTrue(ScheduleRules.warnings(Schedule.offOnly(t("08:00"), "0000001", null), heating, Collections.emptySet(), NOW).isEmpty());
+        assertFalse(conflict(off, heating.get(0)));
     }
     @Test public void oldPairsAreRecognisedByNameNotByTime() {
         Schedule on = old("1", "BY-123456789ab-ON", "06:00", "1000000", true), off = old("2", "BY-123456789ab-OFF", "07:00", "1000000", false);

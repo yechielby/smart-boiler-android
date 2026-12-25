@@ -10,11 +10,12 @@ import java.util.*;
 
 /** The schedule list, the schedule form, and the 24-hour log. */
 final class ScheduleScreens {
-    static final String HOW = "כל תזמון נשמר כפקודה אחת: הדלקה יחד עם משך הזמן עד הכיבוי. המתג סופר את הזמן בעצמו, ולכן הכיבוי לא תלוי באינטרנט אחרי שההדלקה הגיעה.";
-    static final String LIMITS = "ההדלקה עצמה מגיעה מהענן: אם המתג לא מחובר באותו רגע, לא תהיה הדלקה. הפסקת חשמל באמצע חימום עלולה למחוק את הספירה. זה לא מנגנון בטיחות; אם יש ספק, כבו במתג הפיזי.";
+    static final String HOW = "לכל הדלקה יש שני כיבויים שנשמרים יחד איתה. המתג סופר לאחור בעצמו, גם בלי אינטרנט. שתי דקות אחרי הסוף נשלח גם כיבוי גיבוי מהענן, למקרה שהספירה לא פעלה.";
+    static final String LIMITS = "ההדלקה עצמה מגיעה מהענן: אם המתג לא מחובר באותו רגע, לא תהיה הדלקה. אף אפליקציה לא יכולה לכבות מתג שנתקע במצב דולק. אם יש ספק, כבו במתג הפיזי.";
     static final String TRY_FIRST = "לפני התזמון הראשון צריך לוודא שהמתג מקבל הדלקה וכיבוי בפקודה אחת.\n\nחזרו למסך הראשי והדליקו פעם אחת לזמן קצר, כשאתם ליד המתג. האפליקציה תבדוק את התגובה לבד, ואז אפשר לשמור תזמונים.";
     static final String NOT_TOGETHER = "בהדלקה האחרונה המתג לא קיבל את ההדלקה ואת הכיבוי בפקודה אחת, ולכן תזמון כזה עלול להדליק בלי לכבות. אפשר לנסות שוב להדליק מהמסך הראשי. תזמון ״כיבוי בלבד״ עדיין זמין.";
-    static final String AFTER_OUTAGE = "המתג מוגדר לחזור למצב דולק אחרי הפסקת חשמל, או למצב שהיה לפניה. אם החשמל נופל באמצע חימום, הדוד עלול לחזור לפעול בלי ספירה. ב־Smart Life אפשר לשנות את ההגדרה כך שהמתג יישאר כבוי.";
+    static final String AFTER_OUTAGE = "המתג מוגדר לחזור למצב דולק אחרי הפסקת חשמל, או למצב שהיה לפניה. אם החשמל נופל באמצע חימום, הדוד עלול לחזור לפעול בלי ספירה. לכן אי אפשר לשמור תזמון חימום לפני שינוי ההגדרה.";
+    static final String STAY_OFF = "להישאר כבוי אחרי הפסקת חשמל";
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.uuuu", Locale.US);
     private static final DateTimeFormatter MOMENT = DateTimeFormatter.ofPattern("dd.MM.uuuu HH:mm", Locale.US).withZone(Schedule.ISRAEL);
     private static final String[] SHORT_DAYS = {"א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "שבת"};
@@ -29,6 +30,8 @@ final class ScheduleScreens {
     long logsAt = -1;
     private String listNote = "", logNote = "", feedback = "";
     private boolean busy;
+    /** The switch confirmed the outage setting after the last snapshot of the home screen. */
+    private volatile boolean stayOffConfirmed;
     /** Grows when the connection or mode changes, so a late answer is ignored. */
     private int epoch;
     private Draft draft = new Draft();
@@ -80,6 +83,7 @@ final class ScheduleScreens {
         list = null;
         reports = timers = null;
         listAt = logsAt = -1;
+        stayOffConfirmed = false;
         listNote = logNote = feedback = "";
         draft = new Draft();
     }
@@ -107,8 +111,13 @@ final class ScheduleScreens {
         else {
             if (SystemClock.elapsedRealtime() - listAt > FRESH_MS) body.addView(ui.label("תוצאה קודמת · רעננו לבדיקה", 14, UiActivity.BROWN, true, false));
             if (list.partial) warn(body, "הרשימה חלקית", "יש ב־Tuya תזמון שהאפליקציה לא מצליחה לקרוא. אפשר לראות אותו ב־Smart Life.");
-            if (returnsOnAfterOutage())
+            if (returnsOnAfterOutage()) {
                 warn(body, "אחרי הפסקת חשמל", AFTER_OUTAGE);
+                Button stay = ui.button(STAY_OFF, 16, UiActivity.GREEN, UiActivity.WHITE, 0, 48, this::confirmStayOff);
+                stay.setEnabled(!busy);
+                fill(body, stay);
+                ui.gap(body, 8);
+            }
             if (list.rows.isEmpty() && !list.partial) ui.infoAt(body, "אין תזמונים", "אפשר ליצור תזמון חדש.");
             for (Schedule row : list.rows) card(body, row);
         }
@@ -130,7 +139,7 @@ final class ScheduleScreens {
 
     /** The two switch settings that can restart heating after a power cut, without its countdown. */
     private boolean returnsOnAfterOutage() {
-        return ui.snapshot != null && ("on".equals(ui.snapshot.recovery) || "memory".equals(ui.snapshot.recovery));
+        return !stayOffConfirmed && ui.snapshot != null && ("on".equals(ui.snapshot.recovery) || "memory".equals(ui.snapshot.recovery));
     }
 
     private void card(LinearLayout body, Schedule row) {
@@ -157,7 +166,7 @@ final class ScheduleScreens {
         details.setVisibility(View.GONE);
         boolean canChange = row.editable && !busy && !ui.demoMode();
         // An old ON has no cutoff of its own. It can be stopped here but never switched back on.
-        boolean canToggle = canChange && (row.enabled || !row.needsSeparateOff());
+        boolean canToggle = canChange && (row.enabled || !row.heats() || row.backedUp);
         if (canToggle) {
             Button toggle = ui.button(row.enabled ? "השבתה" : "הפעלה", 14, UiActivity.WHITE, UiActivity.GREEN, UiActivity.LINE, 48, () -> confirmToggle(row));
             toggle.setContentDescription((row.enabled ? "השבתת " : "הפעלת ") + kind(row) + " " + times(row));
@@ -166,6 +175,11 @@ final class ScheduleScreens {
             top.addView(toggle, side);
         }
         if (row.needsSeparateOff()) oldStart(card, row, canChange);
+        else if (row.heats() && !row.backedUp) {
+            ui.gap(card, 4);
+            warn(card, "אין כיבוי גיבוי", "לתזמון הזה יש רק ספירה במתג. פתחו אותו לעריכה ושמרו מחדש כדי להוסיף כיבוי מהענן.");
+        }
+        if (row.backedUp) details.addView(ui.label("כיבוי גיבוי מהענן: " + clock(row.backupTime()), 15, UiActivity.MUTED, false, false));
         Instant next = row.enabled ? row.next(Instant.now()) : null;
         if (next != null) details.addView(ui.label("המועד הבא: " + moment(next), 15, UiActivity.MUTED, false, false));
         if (row.date != null && row.next(Instant.now()) == null) details.addView(ui.label("המועד עבר.", 15, UiActivity.MUTED, false, false));
@@ -233,10 +247,10 @@ final class ScheduleScreens {
         }
         ui.gap(form, 8);
         pick(form, "כיבוי", clock(draft.end), () -> chooseTime(false));
-        if (!draft.offOnly && draft.start != null && draft.end != null && !draft.start.equals(draft.end)) {
+        if (!draft.offOnly && draft.start != null && draft.end != null && draft.end.isAfter(draft.start)) {
             ui.gap(form, 8);
             Schedule plan = Schedule.heating(draft.start, draft.end, "1111111", null);
-            form.addView(ui.label(length(plan) + (overnight(plan) ? " · הכיבוי למחרת" : ""), 17, UiActivity.GREEN, true, true));
+            form.addView(ui.label(length(plan) + " · כיבוי גיבוי ב־" + clock(plan.backupTime()), 17, UiActivity.GREEN, true, true));
         }
         ui.gap(body, 10);
         fill(body, ui.button(busy ? "שומר…" : "שמירה", 20, busy ? UiActivity.WHITE : UiActivity.GREEN, busy ? UiActivity.MUTED : UiActivity.WHITE,
@@ -329,14 +343,20 @@ final class ScheduleScreens {
         List<Schedule> known = list == null ? Collections.emptyList() : list.rows;
         Set<String> replaced = new HashSet<>();
         for (Schedule old : new Schedule[]{saving.editing, saving.oldOn, saving.oldOff}) if (old != null) replaced.add(old.id);
+        boolean active = saving.editing == null || saving.editing.enabled;
+        Schedule other = active ? ScheduleRules.conflict(plan, known, replaced, now) : null;
+        if (other != null || active && plan.heats() && returnsOnAfterOutage()) {
+            dialog("אי אפשר לשמור", other != null ? ScheduleService.conflictText(other) : ScheduleService.OUTAGE);
+            return;
+        }
         StringBuilder text = new StringBuilder(kind(plan) + " " + times(plan) + "\n" + when(plan));
+        if (plan.heats()) text.append("\nכיבוי גיבוי מהענן: ").append(clock(plan.backupTime()));
         if (saving.editing != null && !saving.editing.enabled) text.append("\n\nהתזמון מושבת ויישאר מושבת.");
         if (saving.oldOn != null) text.append("\n\nהתזמון החדש יישמר קודם. רק אחרי שיאושר יימחקו ההדלקה והכיבוי הישנים.");
         for (String warning : ScheduleRules.warnings(plan, known, replaced, now)) text.append("\n\n").append(warning);
-        if (plan.heats() && returnsOnAfterOutage()) text.append("\n\n").append(AFTER_OUTAGE);
         confirm("לשמור את התזמון?", text.toString(), "שמירה", "התזמון נשמר ב־Tuya.", service ->
-            saving.oldOn != null ? service.convert(saving.oldOn, saving.oldOff, plan, known, minimum) :
-                service.save(saving.editing, plan, known, minimum));
+            saving.oldOn != null ? service.convert(saving.oldOn, saving.oldOff, plan, minimum) :
+                service.save(saving.editing, plan, minimum));
     }
 
     // ---- Changes ----
@@ -346,6 +366,15 @@ final class ScheduleScreens {
             service -> service.setEnabled(row, false));
         else confirm("להפעיל את התזמון?", kind(row) + " " + times(row) + "\n" + when(row), "הפעלה", "התזמון הופעל.",
             service -> service.setEnabled(row, true));
+    }
+
+    private void confirmStayOff() {
+        confirm("לשנות את הגדרת המתג?", "אחרי הפסקת חשמל המתג יישאר כבוי, עד ההדלקה הבאה שלכם או של תזמון. זה לא משנה את מצב המתג עכשיו.",
+            "שינוי", "המתג אישר: הוא יישאר כבוי אחרי הפסקת חשמל.", service -> {
+                Schedule.Listing latest = service.stayOff();
+                stayOffConfirmed = true;
+                return latest;
+            });
     }
 
     private void confirmDelete(Schedule row) {

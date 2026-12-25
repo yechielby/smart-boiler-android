@@ -7,7 +7,8 @@ import org.json.JSONObject;
 
 /**
  * Changes schedules on Tuya. Each change is one request followed by a fresh list, which is the only
- * source of truth: nothing about schedules is stored on the phone.
+ * source of truth: nothing about schedules is stored on the phone. A heating schedule becomes active only
+ * with both of its cutoffs confirmed.
  */
 final class ScheduleService {
     interface Api {
@@ -19,6 +20,8 @@ final class ScheduleService {
         void enable(String id, boolean on) throws Exception;
         void delete(String id) throws Exception;
         TuyaClient.Snapshot read() throws Exception;
+        /** Sets the switch to stay OFF when power returns. */
+        void stayOffAfterOutage() throws Exception;
     }
 
     /** A message for the person. */
@@ -26,6 +29,7 @@ final class ScheduleService {
         Problem(String message) { super(message); }
     }
 
+    static final String OUTAGE = "המתג לא מוגדר להישאר כבוי אחרי הפסקת חשמל. אם החשמל נופל באמצע חימום, הדוד עלול לחזור לפעול בלי כיבוי. שנו קודם את ההגדרה במסך התזמונים.";
     static final String CHECK_LIST = "בדקו את הרשימה לפני ניסיון נוסף. אם יש ספק שהדוד דולק, כבו במתג הפיזי.";
     private final Api api;
     private final Clock clock;
@@ -39,13 +43,19 @@ final class ScheduleService {
 
     /**
      * Saves a new schedule (existing==null) or replaces the timing of an existing one.
-     * @param known the rows on screen, used to recognise a new row when the reply to a create is lost
      */
-    Schedule.Listing save(Schedule existing, Schedule plan, List<Schedule> known, int minimumMinutes) throws Exception {
+    Schedule.Listing save(Schedule existing, Schedule plan, int minimumMinutes) throws Exception {
+        return save(existing, plan, existing == null ? Collections.emptySet() : Collections.singleton(existing.id), minimumMinutes);
+    }
+
+    private Schedule.Listing save(Schedule existing, Schedule plan, Set<String> replaced, int minimumMinutes) throws Exception {
         String problem = plan.problem(clock.instant(), minimumMinutes);
         if (!problem.isEmpty()) throw new Problem(problem);
         String countdown = plan.heats() ? api.countdownCode() : "";
         if (plan.heats() && countdown.isEmpty()) throw new Problem("Tuya לא מציעה ספירה לכיבוי בתזמונים של המתג הזה. לא נשמר דבר.");
+        List<Schedule> known = api.list().rows;
+        if (existing == null || existing.enabled) requireSafe(plan, known, replaced);
+        if (existing != null) protectRunning(existing);
         JSONObject body = plan.json(countdown, clock.instant());
         String id = existing == null ? "" : existing.id;
         Exception lost = null;
@@ -98,9 +108,9 @@ final class ScheduleService {
     }
 
     /** Replaces an old ON/OFF pair. The new schedule is confirmed first, so every step in between still has a cutoff. */
-    Schedule.Listing convert(Schedule on, Schedule off, Schedule plan, List<Schedule> known, int minimumMinutes) throws Exception {
+    Schedule.Listing convert(Schedule on, Schedule off, Schedule plan, int minimumMinutes) throws Exception {
         requireOff();
-        save(null, plan, known, minimumMinutes);
+        save(null, plan, new HashSet<>(Arrays.asList(on.id, off.id)), minimumMinutes);
         try {
             delete(on);
             return delete(off);
@@ -111,9 +121,11 @@ final class ScheduleService {
 
     Schedule.Listing setEnabled(Schedule row, boolean on) throws Exception {
         if (on && row.needsSeparateOff()) throw new Problem("להדלקה הזאת אין כיבוי משלה. צרו במקומה תזמון חדש.");
+        if (on && row.heats() && !row.backedUp) throw new Problem("לתזמון הזה אין כיבוי גיבוי תקין. פתחו אותו לעריכה ושמרו מחדש לפני ההפעלה.");
         if (on) {
             String problem = row.problem(clock.instant(), 0);
             if (!problem.isEmpty()) throw new Problem(problem);
+            requireSafe(row, api.list().rows, Collections.singleton(row.id));
         } else protectOff(row, api.list().rows);
         api.enable(row.id, on);
         return confirmEnabled(row.id, on);
@@ -140,9 +152,43 @@ final class ScheduleService {
         throw new Problem("לא התקבל אישור שהתזמון נמחק. " + CHECK_LIST);
     }
 
-    /** Removing an OFF is the only change that can leave heating without a cutoff. */
+    /** What must hold before a heating schedule may become active. */
+    private void requireSafe(Schedule plan, List<Schedule> rows, Set<String> replaced) throws Exception {
+        if (!plan.heats()) return;
+        Schedule other = ScheduleRules.conflict(plan, rows, replaced, clock.instant());
+        if (other != null) throw new Problem(conflictText(other));
+        if (!"off".equals(api.read().recovery)) throw new Problem(OUTAGE);
+    }
+
+    static String conflictText(Schedule other) {
+        return "החימום נפגש עם תזמון שמתחיל ב־\u2066" + Schedule.time(other.start) + "\u2069, והכיבוי של אחד יקטע את השני. השאירו לפחות 3 דקות בין סוף חימום להדלקה הבאה.";
+    }
+
+    /** Sets the switch to stay OFF after a power cut, and waits until it reports so. */
+    Schedule.Listing stayOff() throws Exception {
+        try {
+            api.stayOffAfterOutage();
+        } catch (TuyaClient.TuyaError refused) {
+            throw refused;
+        } catch (Exception noAnswer) { /* The report decides. */ }
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (attempt > 0) pause.waitForReport();
+            if ("off".equals(api.read().recovery)) return api.list();
+        }
+        throw new Problem("המתג לא אישר את השינוי. אפשר לשנות את ההגדרה ב־Smart Life: מצב אחרי הפסקת חשמל ← כבוי.");
+    }
+
+    /** While a schedule heats, changing it would also remove the cutoffs that the boiler still needs. */
+    private void protectRunning(Schedule row) throws Exception {
+        if (row.running(clock.instant())) requireOff();
+    }
+
+    /** Refuses a change that could leave heating without a cutoff. */
     private void protectOff(Schedule row, List<Schedule> rows) throws Exception {
-        if (row.heats()) return;
+        if (row.heats()) {
+            protectRunning(row);
+            return;
+        }
         if (ScheduleRules.isNeededOff(row, rows)) throw new Problem("הדלקה ישנה ברשימה תלויה בכיבוי הזה. המירו או מחקו אותה קודם.");
         requireOff();
     }

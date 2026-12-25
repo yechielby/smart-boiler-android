@@ -85,6 +85,7 @@ final class TuyaClient {
             if(seconds<0||seconds>86400)throw new IOException("Invalid countdown");
             issue("countdown_1",seconds);
         }
+        @Override public void stayOffAfterOutage() throws Exception {issue("relay_status","off");}
         /** ON and its cutoff in one message, so one can't arrive without the other. */
         @Override public void start(long seconds) throws Exception {
             if(!BoilerControl.validStart(seconds))throw new IOException("Invalid countdown");
@@ -187,7 +188,11 @@ final class TuyaClient {
             switch(x.optString("code","")){
                 case "switch_1":if(v instanceof Boolean){relay=(Boolean)v;relayTime=t;}break;
                 case "countdown_1":if(v instanceof Number){long n=((Number)v).longValue();if(n>=0&&n<=86400&&((Number)v).doubleValue()==n){timerValue=n;timerTime=t;}}break;
-                case "relay_status":if("off".equals(v)||"on".equals(v)||"memory".equals(v))recovery=(String)v;break;
+                case "relay_status": // Two spellings of the same three settings.
+                    if("off".equals(v)||"power_off".equals(v))recovery="off";
+                    else if("on".equals(v)||"power_on".equals(v))recovery="on";
+                    else if("memory".equals(v)||"last".equals(v))recovery="memory";
+                    break;
                 default:break;
             }
         }
