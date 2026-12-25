@@ -11,12 +11,13 @@ public class BoilerControlTest {
     final List<String> calls=new ArrayList<>();
     final Queue<TuyaClient.Snapshot> snapshots=new ArrayDeque<>();
     final Set<String> broken=new HashSet<>();
-    boolean watch;long wait;int attempts;
+    boolean watch;long wait;int attempts;Boolean together;
     final BoilerControl.Device dev=new BoilerControl.Device(){
         private void log(String call)throws IOException{calls.add(call);if(broken.contains(call))throw new IOException();}
         public TuyaClient.Snapshot read()throws IOException{log("read");if(snapshots.isEmpty())throw new IOException();return snapshots.remove();}
         public void relay(boolean b)throws IOException{log("relay:"+b);}
         public void timer(long n)throws IOException{log("timer:"+n);}
+        public void start(long n)throws IOException{log("start:"+n);}
     };
     final BoilerControl.State state=new BoilerControl.State(){
         public boolean watching(){return watch;}
@@ -24,6 +25,7 @@ public class BoilerControlTest {
         public long waitFromAttempt(){return wait;}
         public long interval(){return 240000;}
         public void recordAttempt(){attempts++;}
+        public void startsTogether(boolean ok){together=ok;}
     };
     final BoilerControl c=new BoilerControl(dev,state,x->{},()->{});
     void assertCalls(String... items){assertEquals(Arrays.asList(items),calls);}
@@ -32,17 +34,26 @@ public class BoilerControlTest {
         snapshots.add(new TuyaClient.Snapshot(on,T+relay,T+server,ms,T+timerAt,seconds,"off"));
     }
     void offOld(){q(false,-300000,0,-300000,0);}
-    @Test public void startDoesTwoWritesThenFreshReport() {
+    @Test public void startSendsOneMessageThenFreshReport() {
         offOld();q(true,100,300,200,1800);
         assertFalse(c.execute(ON).alarm);assertTrue(watch);assertEquals(1,attempts);
-        assertCalls("read","relay:true","timer:1800","read");
+        assertEquals(Boolean.TRUE,together);assertCalls("read","start:1800","read");
     }
     @Test public void eachSelectedDurationUsesSecondsAndExactVerifiedValue(){
         for(long duration:new long[]{60,1800,3600,5400,7200,8220,86400}){
             BoilerControlTest test=new BoilerControlTest();test.offOld();test.q(true,100,300,200,duration);
             assertFalse(test.c.execute(ON,duration).alarm);assertTrue(test.watch);assertEquals(1,test.attempts);
-            test.assertCalls("read","relay:true","timer:"+duration,"read");
+            test.assertCalls("read","start:"+duration,"read");
         }
+    }
+    @Test public void switchThatDropsTheCountdownGetsItSeparatelyAndIsRemembered(){
+        offOld();for(int i=1;i<4;i++)q(true,100,100+i*100,-300000,0);q(true,100,800,700,1800);
+        assertFalse(c.execute(ON).alarm);assertTrue(watch);assertEquals(Boolean.FALSE,together);
+        assertCalls("read","start:1800","read","read","read","timer:1800","read");
+    }
+    @Test public void failedStartNeverCountsAsAnAnswerAboutTheSwitch(){
+        offOld();broken.add("start:1800");q(false,100,200,130,0);q(false,100,350,300,0);
+        assertTrue(c.execute(ON).alarm);assertNull(together);
     }
     @Test public void invalidStartDurationNeverReadsOrWrites(){
         for(long duration:new long[]{-60,0,59,61,86401,86460,Long.MAX_VALUE})assertFalse(c.execute(ON,duration).alarm);
@@ -50,30 +61,31 @@ public class BoilerControlTest {
     }
     @Test public void anotherCountdownDoesNotVerifySelectedStartAndRollsBack(){
         offOld();q(true,100,300,200,1800);q(true,100,400,200,1800);q(true,100,500,200,1800);
-        q(false,600,700,660,0);q(false,600,800,660,0);
+        q(true,100,600,200,1800);q(true,100,700,200,1800);q(true,100,800,200,1800);
+        q(false,900,1000,960,0);q(false,900,1100,960,0);
         assertTrue(c.execute(ON,7200).alarm);assertFalse(watch);
-        assertCalls("read","relay:true","timer:7200","read","read","read","relay:false","read","timer:0","read");
+        assertCalls("read","start:7200","read","read","read","timer:7200","read","read","read","relay:false","read","timer:0","read");
     }
     @Test public void unconfirmedTimerRollsBackAndAlarms() {
-        offOld();q(false,100,200,130,0);broken.add("timer:1800");q(false,100,350,300,0);
+        offOld();q(false,100,200,130,0);broken.add("start:1800");q(false,100,350,300,0);
         assertTrue(c.execute(ON).alarm);assertFalse(watch);assertEquals(1,attempts);
-        assertCalls("read","relay:true","timer:1800","relay:false","read","timer:0","read");
+        assertCalls("read","start:1800","relay:false","read","timer:0","read");
     }
     @Test public void ambiguousFirstWriteStillAttemptsOff() {
-        offOld();broken.add("relay:true");q(false,100,200,130,0);q(false,100,300,260,0);
+        offOld();broken.add("start:1800");q(false,100,200,130,0);q(false,100,300,260,0);
         assertTrue(c.execute(ON).alarm);assertFalse(watch);
-        assertCalls("read","relay:true","relay:false","read","timer:0","read");
+        assertCalls("read","start:1800","relay:false","read","timer:0","read");
     }
     @Test public void failedOffKeepsPossibleCutoff() {
-        offOld();broken.add("timer:1800");broken.add("relay:false");
+        offOld();broken.add("start:1800");broken.add("relay:false");
         q(true,100,200,130,1780);q(true,100,300,130,1780);q(true,100,400,130,1780);
         assertTrue(c.execute(ON).alarm);assertTrue(watch);
-        assertCalls("read","relay:true","timer:1800","relay:false","read","read","read");
+        assertCalls("read","start:1800","relay:false","read","read","read");
     }
     @Test public void staleReportCannotVerifyStart() {
         offOld();offOld();offOld();offOld();q(false,100,200,120,0);q(false,100,300,240,0);
         assertTrue(c.execute(ON).alarm);assertFalse(watch);
-        assertCalls("read","relay:true","timer:1800","read","read","read","relay:false","read","timer:0","read");
+        assertCalls("read","start:1800","read","read","read","relay:false","read","timer:0","read");
     }
     @Test public void startTurnsOnOnlyFromKnownOffAndDisarmed() {
         q(false,-300000,0,-300000,-1);assertFalse(c.execute(ON).alarm);assertCalls("read");

@@ -73,11 +73,9 @@ final class TuyaClient {
         if(token.isEmpty()||token.length()>512||!token.matches("[A-Za-z0-9._~-]+"))throw new IOException("Invalid token response");
         return new Session(keys,token);
     }
-    final class Session implements BoilerControl.Device {
+    final class Session implements BoilerControl.Device, ScheduleService.Api {
         private final Keys keys;
         private final String token;
-        private boolean timerWriteAttempted;
-        boolean timerWriteAttempted(){return timerWriteAttempted;}
         Session(Keys keys,String token){this.keys=keys;this.token=token;}
         @Override public Snapshot read() throws Exception {
             return parse(request(props(keys),keys,token,"GET","","GET properties"));
@@ -87,103 +85,68 @@ final class TuyaClient {
             if(seconds<0||seconds>86400)throw new IOException("Invalid countdown");
             issue("countdown_1",seconds);
         }
-        private ScheduleBook writeProof;
-        private long proofStarted;
-        private boolean scheduleTransactionStarted;
-        private long classicRequested,projectionRequested;
-        ScheduleBook schedules() throws Exception {
-            schedulingGuard();
-            classicRequested=System.currentTimeMillis();
-            ScheduleBook classic=ScheduleBook.parsePanel(request(timerPath(),keys,token,"GET","","GET Smart Life timing groups"));
-            ScheduleBook projection;
-            projectionRequested=System.currentTimeMillis();
-            try{projection=readLegacy();}catch(Exception e){projection=null;}
-            return classic.withLegacy(projection);
+        @Override public void stayOffAfterOutage() throws Exception {issue("relay_status","off");}
+        /** ON and its cutoff in one message, so one can't arrive without the other. */
+        @Override public void start(long seconds) throws Exception {
+            if(!BoilerControl.validStart(seconds))throw new IOException("Invalid countdown");
+            issue("start",new JSONObject().put("switch_1",true).put("countdown_1",seconds));
         }
-        ScheduleBook reviewSchedules(VerifiedScheduleWriter.History history,java.time.Clock clock)throws Exception{
-            ScheduleBook book=schedules();
-            boolean fresh=TimerEditor.writeEvidence(book,classicRequested,0,null)&&book.legacyProjection.replyTime>=projectionRequested;
-            VerifiedScheduleWriter.rememberRead(history,book,fresh,clock.instant());
-            return book;
-        }
-        ScheduleBook readLegacy() throws Exception {
+        @Override public Schedule.Listing list() throws Exception {
             schedulingGuard();
-            return ScheduleBook.parse(request("/v2.0/cloud/timer/device/"+keys.device,keys,token,"GET","","GET legacy device timers"));
+            return Schedule.parse(request(timerPath(),keys,token,"GET","","GET schedules"));
         }
-        ScheduleBook updateSchedules(TimerEditor.Change change,ScheduleBook opening,ScheduleBook.Rule selected,
-                                     TimerEditor.Plan plan,VerifiedScheduleWriter.History history,java.time.Clock clock,int min)throws Exception{
+        @Override public String countdownCode() throws Exception {
             schedulingGuard();
-            if(scheduleTransactionStarted)throw new TimerEditor.Blocked(TimerEditor.MIRROR_UNVERIFIED);
-            scheduleTransactionStarted=true;
-            VerifiedScheduleWriter.Access access=new VerifiedScheduleWriter.Access(){
-                @Override public ScheduleBook fresh(long after,ScheduleBook previous)throws Exception{
-                    writeProof=null;proofStarted=System.nanoTime();
-                    long classicStart=System.currentTimeMillis();
-                    ScheduleBook classic=ScheduleBook.parsePanel(request(timerPath(),keys,token,"GET","","GET Smart Life timing groups"));
-                    long projectionStart=System.currentTimeMillis();
-                    ScheduleBook fresh;
-                    try{fresh=classic.withLegacy(readLegacy());}
-                    catch(Exception e){VerifiedScheduleWriter.rememberRead(history,classic);throw e;}
-                    if(!TimerEditor.writeEvidence(fresh,classicStart,after,previous)||fresh.legacyProjection.replyTime<projectionStart){
-                        VerifiedScheduleWriter.rememberRead(history,fresh);
-                        throw new TimerEditor.Blocked(TimerEditor.MIRROR_UNVERIFIED);
-                    }
-                    return writeProof=fresh;
+            JSONObject result=request("/v1.0/devices/"+keys.device+"/functions",keys,token,"GET","","GET switch functions").optJSONObject("result");
+            JSONArray functions=result==null?null:result.optJSONArray("functions");
+            if(functions==null)throw new IOException("Invalid function list");
+            for(String code:new String[]{"countdown_1","countdown"})
+                for(int i=0;i<functions.length();i++){
+                    JSONObject f=functions.optJSONObject(i);
+                    if(f!=null&&code.equals(f.optString("code")))return code;
                 }
-                @Override public String create(ScheduleBook proof,TimerEditor.Spec spec,String body)throws Exception{
-                    consumeProof(proof,null);
-                    JSONObject result=request(timerPath(),keys,token,"POST",body,spec.on?"POST Smart Life ON group":"POST Smart Life OFF group").optJSONObject("result");
-                    String id=result==null||!(result.opt("group_id") instanceof String)?"":result.optString("group_id");
-                    if(!TimerEditor.validId(id))throw new IOException("Invalid timing group receipt");
-                    return id;
-                }
-                @Override public void modify(ScheduleBook proof,ScheduleBook.Rule row,TimerEditor.Spec spec,String body)throws Exception{
-                    consumeProof(proof,row);
-                    requireTimerAck(request(timerPath()+"/groups/"+row.id,keys,token,"PUT",body,"PUT Smart Life timing group"));
-                }
-                @Override public void status(ScheduleBook proof,ScheduleBook.Rule row,String body)throws Exception{
-                    consumeProof(proof,row);
-                    requireTimerAck(request(panelGroupPath(row.id)+"/status",keys,token,"PUT",body,"PUT Smart Life group status"));
-                }
-                @Override public void delete(ScheduleBook proof,ScheduleBook.Rule row)throws Exception{
-                    consumeProof(proof,row);
-                    requireTimerAck(request(panelGroupPath(row.id),keys,token,"DELETE","","DELETE one Smart Life group"));
-                }
-                @Override public void requireRelayOff()throws Exception{
-                    Snapshot state=read();long now=System.currentTimeMillis();
-                    if(!state.hasRelay()||!Boolean.FALSE.equals(state.relay)||!state.hasTimer()||state.timerSeconds!=0||Math.abs(now-state.serviceTime)>120_000L)
-                        throw new TimerEditor.Blocked("לא התקבל דיווח עדכני שהמתג כבוי ושאין ספירה פעילה. הכיבוי המתוזמן לא יימחק. בדקו את המתג הפיזי.");
-                }
-            };
-            try{return new VerifiedScheduleWriter(access,history,clock,min).apply(change,opening,selected,plan);}
-            finally{writeProof=null;}
+            return "";
         }
-        private void consumeProof(ScheduleBook proof,ScheduleBook.Rule row)throws Exception{
+        @Override public String create(JSONObject body) throws Exception {
             schedulingGuard();
-            if(proof==null||proof!=writeProof||System.nanoTime()-proofStarted>3_000_000_000L||
-                row!=null&&(!TimerEditor.validId(row.id)||!TimerEditor.sameChild(row,TimerEditor.find(proof,row.id))))
-                throw new VerifiedScheduleWriter.NotSent();
-            writeProof=null;timerWriteAttempted=true;
+            JSONObject result=request(timerPath(),keys,token,"POST",body.toString(),"POST new schedule").optJSONObject("result");
+            String id=result==null?"":result.optString("group_id");
+            if(!Schedule.validId(id))throw new IOException("Invalid timing group receipt");
+            return id;
+        }
+        @Override public void update(String id,JSONObject body) throws Exception {
+            schedulingGuard();acknowledged(request(timerPath()+"/groups/"+checked(id),keys,token,"PUT",body.toString(),"PUT schedule"));
+        }
+        @Override public void enable(String id,boolean on) throws Exception {
+            schedulingGuard();String body=new JSONObject().put("value",on?"1":"0").toString();
+            acknowledged(request(groupPath(id)+"/status",keys,token,"PUT",body,"PUT schedule status"));
+        }
+        @Override public void delete(String id) throws Exception {
+            schedulingGuard();acknowledged(request(groupPath(id),keys,token,"DELETE","","DELETE schedule"));
         }
         private String timerPath(){return "/v1.0/devices/"+keys.device+"/timers";}
-        private String panelGroupPath(String id){return timerPath()+"/categories/"+ScheduleBook.PANEL_CATEGORY+"/groups/"+id;}
-        private void requireTimerAck(JSONObject response) throws IOException {
+        private String groupPath(String id) throws IOException {return timerPath()+"/categories/"+Schedule.CATEGORY+"/groups/"+checked(id);}
+        private String checked(String id) throws IOException {
+            if(!Schedule.validId(id))throw new IOException("Invalid timing group");
+            return id;
+        }
+        private void acknowledged(JSONObject response) throws IOException {
             if(!Boolean.TRUE.equals(response.opt("result")))throw new IOException("Timer change was not acknowledged");
         }
-        ScheduleBook.Log operationLog(long start,long end,int type) throws Exception {
+        OperationLog operationLog(long start,long end,int type) throws Exception {
             schedulingGuard();
-            if(start<=0||end<=start||end-start>ScheduleBook.LOG_WINDOW_MS||end>9999999999999L||(type!=7&&type!=10))throw new IOException("Invalid log query");
+            if(start<=0||end<=start||end-start>OperationLog.WINDOW_MS||end>9999999999999L||(type!=OperationLog.REPORTS&&type!=OperationLog.TIMERS))throw new IOException("Invalid log query");
             String path="/v2.0/cloud/thing/"+keys.device+"/logs?end_time="+end+"&query_type=1&size=20&start_time="+start+"&type="+type;
-            return ScheduleBook.Log.parse(request(path,keys,token,"GET","","GET operation log · "+type),keys.device,type,start,end);
+            return OperationLog.parse(request(path,keys,token,"GET","","GET operation log · "+type),keys.device,type,start,end);
         }
         private void schedulingGuard() throws IOException {
             if(!CONTROL_DEVICE.equals(keys.device))throw new IOException("Scheduling view is restricted to the verified device");
         }
-        private void issue(String code,Object value) throws Exception {
+        private void issue(String code,Object value) throws Exception {issue(code,new JSONObject().put(code,value));}
+        private void issue(String label,JSONObject set) throws Exception {
             if(!CONTROL_DEVICE.equals(keys.device))throw new IOException("Controls are restricted to the verified device");
-            JSONObject set=new JSONObject().put(code,value);
             String body=new JSONObject().put("properties",set.toString()).toString();
-            request(props(keys)+"/issue",keys,token,"POST",body,"POST issue · "+code);
+            request(props(keys)+"/issue",keys,token,"POST",body,"POST issue · "+label);
         }
     }
     private JSONObject request(String path,Keys keys,String token,String method,String body,String route) throws Exception {
@@ -225,7 +188,11 @@ final class TuyaClient {
             switch(x.optString("code","")){
                 case "switch_1":if(v instanceof Boolean){relay=(Boolean)v;relayTime=t;}break;
                 case "countdown_1":if(v instanceof Number){long n=((Number)v).longValue();if(n>=0&&n<=86400&&((Number)v).doubleValue()==n){timerValue=n;timerTime=t;}}break;
-                case "relay_status":if("off".equals(v)||"on".equals(v)||"memory".equals(v))recovery=(String)v;break;
+                case "relay_status": // Two spellings of the same three settings.
+                    if("off".equals(v)||"power_off".equals(v))recovery="off";
+                    else if("on".equals(v)||"power_on".equals(v))recovery="on";
+                    else if("memory".equals(v)||"last".equals(v))recovery="memory";
+                    break;
                 default:break;
             }
         }
@@ -235,7 +202,7 @@ final class TuyaClient {
         return new Snapshot(relay,relayTime,serviceTime,timer,timerTime,timerValue,recovery);
     }
     static boolean allowedDeleteRoute(String file,String method,String body){
-        return "DELETE".equals(method)&&body.isEmpty()&&file.matches("/v1\\.0/devices/"+CONTROL_DEVICE+"/timers/categories/"+ScheduleBook.PANEL_CATEGORY+"/groups/[A-Za-z0-9_-]{1,48}");
+        return "DELETE".equals(method)&&body.isEmpty()&&file.matches("/v1\\.0/devices/"+CONTROL_DEVICE+"/timers/categories/"+Schedule.CATEGORY+"/groups/[A-Za-z0-9_-]{1,48}");
     }
     private static JSONObject httpsExchange(URL url,Map<String,String> headers,String method,String body) throws Exception {
         if(!"https".equals(url.getProtocol())||!HOST.equals(url.getHost())||url.getPort()!=-1||url.getUserInfo()!=null||url.getRef()!=null)
@@ -243,13 +210,13 @@ final class TuyaClient {
         String file=url.getFile();
         boolean read="GET".equals(method)&&body.isEmpty()&&(TOKEN_PATH.equals(file)||file.matches("/v2\\.0/cloud/thing/[A-Za-z0-9]{6,128}/shadow/properties"));
         if(BuildDevice.BOUND&&"GET".equals(method)&&body.isEmpty()){
-            read=read||file.equals("/v2.0/cloud/timer/device/"+CONTROL_DEVICE)||file.equals("/v1.0/devices/"+CONTROL_DEVICE+"/timers")||
+            read=read||file.equals("/v1.0/devices/"+CONTROL_DEVICE+"/functions")||file.equals("/v1.0/devices/"+CONTROL_DEVICE+"/timers")||
                 file.matches("/v2\\.0/cloud/thing/"+CONTROL_DEVICE+"/logs\\?end_time=[0-9]{1,13}&query_type=1&size=20&start_time=[0-9]{1,13}&type=(7|10)");
         }
         boolean write="POST".equals(method)&&file.equals("/v2.0/cloud/thing/"+CONTROL_DEVICE+"/shadow/properties/issue")&&!body.isEmpty();
         String timers="/v1.0/devices/"+CONTROL_DEVICE+"/timers";
         String group="[A-Za-z0-9_-]{1,48}";
-        String categorized=timers+"/categories/"+ScheduleBook.PANEL_CATEGORY+"/groups/"+group;
+        String categorized=timers+"/categories/"+Schedule.CATEGORY+"/groups/"+group;
         write=write||!body.isEmpty()&&body.length()<=2048&&(
             "POST".equals(method)&&file.equals(timers)||
             "PUT".equals(method)&&(file.matches(timers+"/groups/"+group)||file.matches(categorized+"/status")));
