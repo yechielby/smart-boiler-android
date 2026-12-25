@@ -233,7 +233,10 @@ public final class MainActivity extends Activity {
         }
         android.content.res.Configuration cfg=getResources().getConfiguration();
         int width=cfg.screenWidthDp;boolean compact=width<350||cfg.screenHeightDp<680||cfg.fontScale>1.25f;
-        shutdownCaution=button("!  כיבוי לא מובטח",14,AMBER,BROWN,0,44,this::showShutdownDetails);
+        shutdownCaution=button("!  כיבוי לא מובטח",14,AMBER,BROWN,0,48,this::showShutdownDetails);
+        // Leave space between the painted cards without shrinking the warning's touch target.
+        shutdownCaution.setBackground(new android.graphics.drawable.InsetDrawable(shutdownCaution.getBackground(),0,d(7),0,d(3)));
+        shutdownCaution.setPadding(d(10),d(10),d(10),d(6));
         shutdownCaution.setContentDescription("כיבוי לא מובטח. פרטי אזהרת הכיבוי");
         body.addView(shutdownCaution,new LinearLayout.LayoutParams(-1,-2));
         gap(body,5);

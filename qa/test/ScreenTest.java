@@ -51,7 +51,7 @@ public class ScreenTest {
     }
     private void capture(String name,int width,int h,int badge)throws Exception{
         View v=root();v.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,width,h);
-        File output=screenshotOutput("boiler-v029-"+name+".png");if(output==null)return;
+        File output=screenshotOutput("boiler-v030-"+name+".png");if(output==null)return;
         Bitmap b=Bitmap.createBitmap(width,h+badge,Bitmap.Config.ARGB_8888);Canvas canvas=new Canvas(b);
         if(badge>0){Paint mark=new Paint(Paint.ANTI_ALIAS_FLAG);mark.setColor(0xffffeac1);canvas.drawRect(0,0,width,badge,mark);
             TextView banner=new TextView(a);banner.setText("תצוגת בדיקה · לא נשלחה בקשה לשרת");banner.setTextSize(15/Math.max(1f,a.getResources().getConfiguration().fontScale));banner.setTextColor(0xff664020);banner.setGravity(Gravity.CENTER);banner.setTextDirection(View.TEXT_DIRECTION_RTL);
@@ -113,6 +113,23 @@ public class ScreenTest {
         assertFalse(match("יש להמתין עוד 240 שניות").isShown());match("בהדמיה: המתג דולק");
         assertTrue(off.performLongClick());match("בהדמיה: המתג כבוי");
         assertEquals("",prefs().getString("network.audit.v14",""));
+    }
+    @Test public void compactWarningStaysTappableAndVisibleOnShortLargeTextHome()throws Exception{
+        RuntimeEnvironment.setQualifiers("he-rIL-w320dp-h460dp-xhdpi");RuntimeEnvironment.setFontScale(1.6f);
+        start(false);assertTrue(new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile());
+        field("controlReady").setBoolean(a,true);
+        synthetic(false,3_600_000,0);tap("60");capture("warning-spaced-unknown-short-large",640,920,64);
+        View unknown=match(caution);fullyVisible(unknown);fullyVisible(match("כבה עכשיו"));
+        assertTrue(unknown.getHeight()>=96);assertTrue(unknown.getBackground() instanceof android.graphics.drawable.InsetDrawable);
+        android.graphics.Rect paintInsets=new android.graphics.Rect();unknown.getBackground().getPadding(paintInsets);
+        assertEquals(14,paintInsets.top);assertEquals(6,paintInsets.bottom);
+        assertSame(unknown,named("כיבוי לא מובטח. פרטי אזהרת הכיבוי"));
+        tap(caution);AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertTrue(dialog.isShowing());dialog.dismiss();
+        synthetic(true,1_000,25*60_000L);capture("warning-spaced-running-short-large",640,920,64);
+        View running=match(caution);fullyVisible(running);fullyVisible(match("כבה עכשיו"));fullyVisible(match("+"));fullyVisible(match("−"));
+        assertTrue(running.getHeight()>=96);
+        synthetic(false,1_000,0);capture("warning-spaced-off-short-large",640,920,64);
+        assertFalse(match(caution).isShown());assertEquals("",prefs().getString("network.audit.v14",""));
     }
     @Test public void schedulesBackAndRemainingSettingsAtLargeText()throws Exception{
         RuntimeEnvironment.setQualifiers("he-rIL-w320dp-h610dp-xhdpi");RuntimeEnvironment.setFontScale(1.6f);

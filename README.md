@@ -1,4 +1,4 @@
-# הדוד שלי · 0.29
+# הדוד שלי · 0.30
 
 [מדריך מהיר בעברית](GUIDE.he.md)
 
@@ -37,7 +37,7 @@
 
 ## התקנה ובדיקה ראשונה
 
-- **אם מותקנת גרסה 0.17 עד 0.28, התקינו את גרסה 0.29 שנחתמה באותו מפתח מעליה, בלי להסיר דבר.** החתימה זהה וההגדרות ופרטי החיבור נשארים. אם מותקנת גרסה ישנה יותר עם חתימה אחרת, ודאו שיש לכם גישה ל־Access ID, ל־Access Secret ול־Device ID לפני הסרתה. הסרה מוחקת פרטים מקומיים, אבל לא תזמונים שכבר נשמרו ב־Tuya. אל תשלחו את ה־Access Secret בהודעה.
+- **אם מותקנת גרסה 0.17 עד 0.29, התקינו את גרסה 0.30 שנחתמה באותו מפתח מעליה, בלי להסיר דבר.** החתימה זהה וההגדרות ופרטי החיבור נשארים. אם מותקנת גרסה ישנה יותר עם חתימה אחרת, ודאו שיש לכם גישה ל־Access ID, ל־Access Secret ול־Device ID לפני הסרתה. הסרה מוחקת פרטים מקומיים, אבל לא תזמונים שכבר נשמרו ב־Tuya. אל תשלחו את ה־Access Secret בהודעה.
 - בהתקנה חדשה האפליקציה נפתחת במצב הדגמה. אחרי הזנת הפרטים כבו את ההדגמה, רעננו את מצב המתג והשוו אותו למתג הפיזי. פתחו גם את רשימת התזמונים ובדקו שאין פקודות לא צפויות.
 - נסו תחילה **כיבוי חד־פעמי בלבד**, לפחות 10 דקות מראש, וודאו שהוא מופיע בשתי האפליקציות. בדקו תחילה השבתה, עריכה והפעלה מחדש של תזמון כיבוי בלבד מול הרשימה ב־Smart Life. לאחר מכן, בדקו זוג חד־פעמי עם לפחות 5 דקות בין הדלקה לכיבוי. הישארו ליד המתג הפיזי בשני המועדים. ודאו שהוא אכן נכבה, ואז השוו ליומן. אם הכיבוי לא התרחש, כבו במתג הפיזי ואל תסתמכו על תזמון חוזר. אל תבדקו בכוונה תקלת אינטרנט על דוד מחובר.
 
@@ -58,7 +58,7 @@
 
 ## English reference
 
-**Install.** A v0.29 APK signed with the same certificate as v0.17 through v0.28 can update those versions in place. Keep the old app installed to retain credentials and settings. This source repository does not distribute an APK. If installing over a version earlier than v0.17 and Android reports a signature mismatch, make sure you can retrieve the Access ID, Access Secret and Device ID before uninstalling the older version. Uninstalling removes local data, not Tuya server schedules. Never send the secret in chat.
+**Install.** A v0.30 APK signed with the same certificate as v0.17 through v0.29 can update those versions in place. Keep the old app installed to retain credentials and settings. This source repository does not distribute an APK. If installing over a version earlier than v0.17 and Android reports a signature mismatch, make sure you can retrieve the Access ID, Access Secret and Device ID before uninstalling the older version. Uninstalling removes local data, not Tuya server schedules. Never send the secret in chat.
 
 **Home.** The gear at the upper left opens Settings. Schedules is below the controls on Home. In the compact layout, Start or the active countdown adjustments and Turn off now sit above the dial. Short screens and large text may still need scrolling for presets or Schedules. A brief cooldown notice leaves the controls in place. When the switch is reported ON or its state is unknown, tap the visible shutdown warning for details. Refresh is labeled next to the status. A stale report leaves the state unknown; the last report and refresh times stay distinct.
 
