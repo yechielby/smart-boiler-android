@@ -102,10 +102,14 @@ final class TimerEditor {
         return on!=null&&off!=null?new Rows(on,off):null;
     }
     static String editBlocker(ScheduleBook book,ScheduleBook.Rule row,Rows pair){
-        if(!row.ready()||!row.editable||row.enabled==null||!validId(row.id)||!book.panelWritable||book.partial)
-            return "העריכה כאן לא זמינה. בדקו את השורה ב־Smart Life.";
-        if(row.appPush||pair!=null&&(pair.on.appPush||pair.off.appPush))
-            return "ערכו ב־Smart Life כדי לשמור על הגדרות ההתראות.";
+        if(book.partial)return "רשימת התזמונים של Smart Life חלקית. אפשר לרענן את הרשימה.";
+        if(!book.panelWritable)return "רשימת התזמונים של Smart Life אינה זמינה לשינוי כאן.";
+        if(!row.ready()||!row.editable||row.enabled==null||!validId(row.id))
+            return "לא התקבלו מספיק פרטים כדי לערוך את השורה כאן. בדקו אותה ב־Smart Life.";
+        if(row.appPush||pair!=null&&(pair.on.appPush||pair.off.appPush)){
+            String member=pair==null?"של התזמון":pair.on.appPush&&pair.off.appPush?"של ההדלקה והכיבוי":pair.on.appPush?"של ההדלקה":"של הכיבוי";
+            return "לא ניתן לוודא שהעריכה תשמור על ההתראות "+member+". ערכו ב־Smart Life.";
+        }
         if(!ScheduleBook.ISRAEL.equals(row.zone))return "התזמון באזור זמן אחר. ערכו ב־Smart Life.";
         if(pair!=null&&Boolean.FALSE.equals(row.on))return "לעריכת הזוג, פתחו את שורת ההדלקה.";
         if(pair==null&&Boolean.TRUE.equals(row.on))return "ההדלקה אינה חלק מזוג מזוהה. ערכו ב־Smart Life.";
@@ -163,7 +167,7 @@ final class TimerEditor {
             }
         }
         if(!book.panelWritable)problems.add("קטגוריית התזמונים ב־Smart Life אינה פעילה או לא אומתה. אי אפשר לשמור כאן.");
-        if(on!=null&&book.legacyMayStart())problems.add("יש הדלקה ישנה פעילה, או שלא ניתן היה לבדוק את הרשימה הישנה. לפני הדלקה חדשה, השביתו הדלקות ישנות והשאירו את הכיבויים.");
+        if(on!=null&&book.legacyMayStart())problems.add(book.legacyCheck().addBlocker());
         if(on!=null&&book.partial)problems.add("הרשימה מ־Tuya חלקית. אי אפשר לבדוק התנגשויות לפני שמירת הדלקה.");
         if(on!=null&&book.legacy!=null)for(ScheduleBook.Rule other:book.legacy.rules){
             if(Boolean.TRUE.equals(other.enabled)&&other.ready()&&conflict(on,off,other,now,min))
@@ -248,7 +252,7 @@ final class TimerEditor {
     /** Protect unknown/external ON schedules when moving, disabling or deleting an OFF. */
     private static void protectOff(ScheduleBook book,Set<String> own)throws Blocked {
         if(book.partial)throw new Blocked("רשימת Tuya חלקית. אי אפשר לשנות כיבוי שעלול להיות נחוץ.");
-        if(book.legacyMayStart())throw new Blocked("ייתכן שהכיבוי נחוץ להדלקה ישנה. תחילה בדקו והשביתו הדלקות ישנות.");
+        if(book.legacyMayStart())throw new Blocked(book.legacyCheck().offBlocker());
         for(ScheduleBook.Rule row:book.rules){
             if(own.contains(row.id)||Boolean.FALSE.equals(row.enabled)||Boolean.FALSE.equals(row.on))continue;
             Rows other=pairFor(book,row);

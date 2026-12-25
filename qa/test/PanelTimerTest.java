@@ -59,7 +59,7 @@ public class PanelTimerTest {
     }
     private static final class Mock implements TuyaClient.Exchange {
         final List<String> writes=new ArrayList<>();final Map<String,JSONObject> table=new LinkedHashMap<>();
-        boolean legacyFails,legacyStart,changeOtherOnMutation,relayOn,deleteNoOp,deleteAll,legacyFailsAfterOff,rejectOn,loseOnReceipt,normalizeOff,mirrorOff,separateOff,legacySameIdOn,editNoOp;int next=400;
+        boolean mirrorExistingOn,legacyUnknown,legacyPartial,legacyFails,legacyStart,changeOtherOnMutation,relayOn,deleteNoOp,deleteAll,legacyFailsAfterOff,rejectOn,loseOnReceipt,normalizeOff,mirrorOff,separateOff,legacySameIdOn,editNoOp;int next=400;
         public JSONObject request(java.net.URL url,Map<String,String> h,String method,String body)throws Exception{
             assertEquals(TuyaClient.HOST,url.getHost());
             assertEquals(TuyaClient.sign(TuyaClientTest.secret(),"FakeClient1",h.get("access_token"),h.get("t"),h.get("nonce"),url.getFile(),method,body),h.get("sign"));
@@ -68,6 +68,14 @@ public class PanelTimerTest {
                 assertEquals("GET",method);if(legacyFails||legacyFailsAfterOff&&!table.isEmpty())throw new IOException("v2 unavailable");
                 JSONArray rows=new JSONArray();if(legacyStart)rows.put(new JSONObject().put("timer_id","55").put("time","04:00").put("loops","1000000")
                     .put("timezone_id","Asia/Jerusalem").put("functions",new JSONArray().put(new JSONObject().put("code","switch_1").put("value",true))).put("enable",true));
+                if(mirrorExistingOn)for(JSONObject child:table.values()){
+                    if(!child.getJSONArray("functions").getJSONObject(0).getBoolean("value"))continue;
+                    rows.put(new JSONObject().put("timer_id",child.getString("timer_id")).put("time",child.getString("time"))
+                        .put("date",child.getString("date")).put("loops",child.getString("loops"))
+                        .put("timezone_id",child.getString("timezone_id")).put("alias_name",child.getString("alias_name"))
+                        .put("enable",child.getInt("status")==1)
+                        .put("functions",new JSONArray().put(new JSONObject().put("code","switch_1").put("value",true))));
+                }
                 if(mirrorOff||separateOff)for(JSONObject child:table.values()){
                     if(child.getJSONArray("functions").getJSONObject(0).getBoolean("value"))continue;
                     rows.put(new JSONObject().put("timer_id",separateOff?"1234":child.getString("timer_id"))
@@ -76,6 +84,9 @@ public class PanelTimerTest {
                         .put("enable",child.getInt("status")==1)
                         .put("functions",new JSONArray().put(new JSONObject().put("code","switch_1").put("value",legacySameIdOn))));
                 }
+                if(legacyUnknown)rows.put(new JSONObject().put("timer_id","56").put("time","04:30")
+                    .put("functions",new JSONArray().put(new JSONObject().put("code","switch_1").put("value",true))));
+                if(legacyPartial)rows.put(JSONObject.NULL);
                 return ok(rows);
             }
             if(url.getPath().endsWith("/shadow/properties")){
@@ -182,6 +193,33 @@ public class PanelTimerTest {
         assertEquals(Collections.singletonList("edit g-400"),m.writes);
         assertEquals(time("14:00"),TimerEditor.find(m.session().schedules(),"g-400").clock);
     }
+    @Test public void secondNonOverlappingPairCanSaveWithCompleteLegacyList()throws Exception{
+        Mock m=new Mock();Clock clock=Clock.fixed(Instant.parse("2027-01-01T06:00:00Z"),ZoneOffset.UTC);
+        TimerEditor.Plan first=new TimerEditor.Plan(SHARED,"0110000",null,time("07:05"),time("07:50"),true);
+        TimerEditor.Plan second=new TimerEditor.Plan("BY-123456789ac","0110000",null,time("11:10"),time("13:40"),true);
+        TimerEditor.apply(m.session(),TimerEditor.Change.SAVE,null,first,clock,4);m.writes.clear();
+        ScheduleBook book=TimerEditor.apply(m.session(),TimerEditor.Change.SAVE,null,second,clock,4);
+        assertEquals(Arrays.asList("create false","create true"),m.writes);assertEquals(4,book.rules.size());
+    }
+    @Test public void secondPairBlockedWithoutWritesAndShowsSpecificLegacyReason()throws Exception{
+        ScheduleBook.LegacyCheck[] causes={ScheduleBook.LegacyCheck.ACTIVE_START,ScheduleBook.LegacyCheck.ACTIVE_START,
+            ScheduleBook.LegacyCheck.UNREADABLE,ScheduleBook.LegacyCheck.UNCERTAIN_START,ScheduleBook.LegacyCheck.PARTIAL};
+        for(int mode=0;mode<causes.length;mode++){
+            Mock m=new Mock();Clock clock=Clock.fixed(Instant.parse("2027-01-01T06:00:00Z"),ZoneOffset.UTC);
+            TimerEditor.Plan first=new TimerEditor.Plan(SHARED,"0110000",null,time("07:05"),time("07:50"),true);
+            TimerEditor.Plan second=new TimerEditor.Plan("BY-123456789ac","0110000",null,time("11:10"),time("13:40"),true);
+            TimerEditor.apply(m.session(),TimerEditor.Change.SAVE,null,first,clock,4);m.writes.clear();
+            m.mirrorExistingOn=mode==0;m.legacyStart=mode==1;m.legacyFails=mode==2;m.legacyUnknown=mode==3;m.legacyPartial=mode==4;
+            ScheduleBook book=m.session().schedules(); assertTrue(book.legacyMayStart());assertEquals(causes[mode],book.legacyCheck());
+            ScheduleBook.Rule existingOn=TimerEditor.find(book,"g-401");
+            assertEquals(causes[mode].offBlocker(),TimerEditor.editBlocker(book,existingOn,TimerEditor.pairFor(book,existingOn)));
+            if(mode==0){ScheduleBook.Rule classic=TimerEditor.find(book,"g-401"), legacy=book.legacy.rules.get(0);
+                assertEquals(classic.timerId,legacy.id);assertEquals(classic.name,legacy.name);assertEquals(classic.clock,legacy.clock);}
+            try{TimerEditor.apply(m.session(),TimerEditor.Change.SAVE,null,second,clock,4);fail("Guard must prevent all writes");}
+            catch(TimerEditor.Blocked expected){assertEquals(causes[mode].addBlocker(),expected.getMessage());}
+            assertTrue(m.writes.isEmpty());assertEquals(2,m.table.size());
+        }
+    }
     @Test public void legacyStartsOrUnreadableLegacyBlockOnButNotNewOffOnly()throws Exception {
         for(int mode=0;mode<2;mode++){
             Mock m=new Mock();m.legacyFails=mode==0;m.legacyStart=mode==1;TuyaClient.Session s=m.session();
@@ -222,7 +260,7 @@ public class PanelTimerTest {
         catch(TimerEditor.Blocked e){assertTrue(e.getMessage().contains("המתג כבוי"));}
         m.relayOn=false;m.legacyStart=true;
         try{TimerEditor.apply(s,TimerEditor.Change.DELETE,off,null,clock,4);fail();}
-        catch(TimerEditor.Blocked e){assertTrue(e.getMessage().contains("הדלקה ישנה"));}
+        catch(TimerEditor.Blocked e){assertEquals(ScheduleBook.LegacyCheck.ACTIVE_START.offBlocker(),e.getMessage());}
         assertTrue(m.writes.isEmpty());m.legacyStart=false;
         assertTrue(TimerEditor.apply(s,TimerEditor.Change.DELETE,off,null,clock,4).rules.isEmpty());
         assertEquals(Collections.singletonList("delete g-400"),m.writes);
@@ -233,7 +271,7 @@ public class PanelTimerTest {
             Mock m=new Mock();m.normalizeOff=mode==0;m.legacyFailsAfterOff=mode==1;
             TuyaClient.Session s=m.session();TimerEditor.Plan plan=plan("16:00","17:00");
             try{TimerEditor.apply(s,TimerEditor.Change.SAVE,null,plan,Clock.systemUTC(),4);fail();}
-            catch(TimerEditor.PairFailure e){assertTrue(e.getMessage().contains("בקשת הדלקה לא נשלחה"));if(mode==1)assertTrue(e.getMessage().contains("הרשימה הישנה"));}
+            catch(TimerEditor.PairFailure e){assertTrue(e.getMessage().contains("בקשת הדלקה לא נשלחה"));if(mode==1)assertTrue(e.getMessage().contains(ScheduleBook.LegacyCheck.UNREADABLE.reason));}
             assertEquals(Collections.singletonList("create false"),m.writes);assertEquals(1,s.schedules().rules.size());
         }
     }

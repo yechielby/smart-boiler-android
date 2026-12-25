@@ -933,12 +933,19 @@ public final class MainActivity extends Activity {
     }
     private void renderLegacyTimers(ScheduleBook book){
         if(!book.legacyMayStart())return;
-        scheduleDisclosure("יש תזמון שדורש בדיקה",AMBER,BROWN,legacyScheduleDetails(book));
+        String summary=book.legacyCheck().readIssue()?"לא כל התזמונים נבדקו":"יש תזמון שדורש בדיקה";
+        scheduleDisclosure(summary,AMBER,BROWN,legacyScheduleDetails(book));
     }
     private LinearLayout legacyScheduleDetails(ScheduleBook book){
         LinearLayout details=col();
-        details.addView(label(book.legacyMayStart()?"ייתכן שיש הדלקה פעילה ברשימה הישנה. לא ניתן לדעת לפי השעה אם זו אותה הדלקה. לא נשמור הדלקה חדשה עד לבדיקה.":"הרשימה הישנה נטענת בנפרד. אי אפשר לערוך אותה כאן.",15,BROWN,false,false));
-        details.addView(label("תזמונים ישנים · לקריאה בלבד",15,INK,true,false));
+        ScheduleBook.LegacyCheck check=book.legacyCheck();
+        if(check!=ScheduleBook.LegacyCheck.CLEAR){
+            details.addView(label(check.reason,15,INK,true,false));
+            String detail=check.readIssue()?"לא ניתן לבדוק את כל ההדלקות. אפשר לרענן את הרשימה.":"שעה זהה לא מוכיחה שמדובר באותה שורה. אין צורך לשנות תזמון כדי לבדוק את הרשימה.";
+            details.addView(label(detail,14,BROWN,false,false));
+        }
+        if(check==ScheduleBook.LegacyCheck.CLEAR||book.legacy!=null)
+            details.addView(label("תזמונים ישנים · לקריאה בלבד",15,INK,true,false));
         if(book.legacy!=null)for(ScheduleBook.Rule row:book.legacy.rules){
             details.addView(label(scheduleKind(row)+" ישן · "+scheduleTime(row)+" · "+scheduleState(row),15,INK,true,false));
             if(!row.id.isEmpty())details.addView(label("מזהה: "+bidi(row.id),13,MUTED,false,false));
@@ -965,7 +972,7 @@ public final class MainActivity extends Activity {
         }
         summary.addView(label(scheduleDays(rule)+(ScheduleBook.ISRAEL.equals(rule.zone)?"":" · אזור זמן אחר"),13,MUTED,false,false));
         String actionHint=editReason.isEmpty()?"פרטים ועריכה":pair!=null&&!pairedOn?"פרטים · ניהול דרך ההדלקה":"פרטים · לא ניתן לערוך כאן";
-        summary.addView(label(editReason.isEmpty()?"פרטים ועריכה":"פרטים",13,GREEN,false,false));
+        summary.addView(label(editReason.isEmpty()?"פרטים ועריכה":pair!=null&&!pairedOn?"פרטים":"למה אי אפשר לערוך?",13,GREEN,false,false));
         if(canToggle){
             boolean active=Boolean.TRUE.equals(rule.enabled);
             Button toggle=button(active?"פעיל":"מושבת",13,active?SOFT:WHITE,active?GREEN:MUTED,LINE,48,()->confirmSchedule(active?TimerEditor.Change.DISABLE:TimerEditor.Change.ENABLE,rule,null));
@@ -982,7 +989,11 @@ public final class MainActivity extends Activity {
             Instant candidate=scheduleBook.candidateOff(next);
             line+=candidate==null?"לא נמצא כיבוי פעיל ב־24 שעות אחרי ההדלקה הבאה.\n":"כיבוי אחר ברשימה: "+rtlTime(candidate)+" (לא מקושר להדלקה).\n";
         }
-        if(!editReason.isEmpty())line+=editReason+"\n";
+        if(!editReason.isEmpty()){
+            detail.addView(label("עריכה לא זמינה כאן",15,INK,true,false));
+            detail.addView(label(editReason,15,MUTED,false,false));
+            gap(detail,5);
+        }
         line+="ביצוע פיזי לא אומת.";
         detail.addView(label(line,15,MUTED,false,false));
         if(canManage){
@@ -1092,7 +1103,7 @@ public final class MainActivity extends Activity {
         if(scheduleBusy){infoAt(draftResults,"מעדכן את Tuya…","בודק את רשימת התזמונים וממתין לאישור מהשרת.");return;}
         if(!draftChecked)return;
         List<String> reasons=new ArrayList<>();TimerEditor.Plan plan=checkedDraft(reasons);
-        if(!reasons.isEmpty()){infoAt(draftResults,"צריך לתקן לפני שמירה",String.join("\n",reasons));return;}
+        if(!reasons.isEmpty()){infoAt(draftResults,"אי אפשר לשמור כרגע",String.join("\n",reasons)+"\nלא נשלחה בקשה לשנות תזמון.");return;}
         String warning=TimerEditor.offWarning(plan,scheduleBook,draftSkip(),Instant.now(),cooldownMinutes());
         infoAt(draftResults,warning.isEmpty()?"הטופס תקין":"בדקו לפני שמירה",warning.isEmpty()?"עדיין לא נשמר דבר. לפני כתיבה האפליקציה תבדוק שוב את Tuya.":warning);
     }
@@ -1114,7 +1125,7 @@ public final class MainActivity extends Activity {
         }
         List<String> reasons=new ArrayList<>();TimerEditor.Plan plan=checkedDraft(reasons);
         draftChecked=true;showDraftResults();
-        if(!reasons.isEmpty()){scheduleDialog("צריך לתקן לפני שמירה",String.join("\n",reasons));return;}
+        if(!reasons.isEmpty()){scheduleDialog("אי אפשר לשמור כרגע",String.join("\n",reasons)+"\nלא נשלחה בקשה לשנות תזמון.");return;}
         if(save)confirmSchedule(draftCompletePair?TimerEditor.Change.COMPLETE_PAIR:TimerEditor.Change.SAVE,draftSelected,plan);
     }
     private Set<String> draftSkip(){

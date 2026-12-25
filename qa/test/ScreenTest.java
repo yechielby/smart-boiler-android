@@ -51,7 +51,7 @@ public class ScreenTest {
     }
     private void capture(String name,int width,int h,int badge)throws Exception{
         View v=root();v.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));v.layout(0,0,width,h);
-        File output=screenshotOutput("boiler-v028-"+name+".png");if(output==null)return;
+        File output=screenshotOutput("boiler-v029-"+name+".png");if(output==null)return;
         Bitmap b=Bitmap.createBitmap(width,h+badge,Bitmap.Config.ARGB_8888);Canvas canvas=new Canvas(b);
         if(badge>0){Paint mark=new Paint(Paint.ANTI_ALIAS_FLAG);mark.setColor(0xffffeac1);canvas.drawRect(0,0,width,badge,mark);
             TextView banner=new TextView(a);banner.setText("תצוגת בדיקה · לא נשלחה בקשה לשרת");banner.setTextSize(15/Math.max(1f,a.getResources().getConfiguration().fontScale));banner.setTextColor(0xff664020);banner.setGravity(Gravity.CENTER);banner.setTextDirection(View.TEXT_DIRECTION_RTL);
@@ -319,7 +319,7 @@ public class ScreenTest {
     }
     @Test public void schedulingDemoNeverLoadsServerAndEditorCannotSave()throws Exception{
         start(true);tap("תזמונים");match("הרשימה לא נטענת ואין כאן תזמונים מדומים או בקשות לשרת.");
-        absent("רענון רשימה מ־Tuya");tap("תזמון חדש");match("מצב הדגמה");tap("בדיקת הטיוטה");match("צריך לתקן לפני שמירה");
+        absent("רענון רשימה מ־Tuya");tap("תזמון חדש");match("מצב הדגמה");tap("בדיקת הטיוטה");match("אי אפשר לשמור כרגע");
         org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().dismiss();tap("שמירה ב־Tuya");
         assertTrue(((TextView)org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().findViewById(android.R.id.message)).getText().toString().contains("מצב הדגמה פעיל"));
         assertFalse(OfflineMode.busy());
@@ -426,7 +426,38 @@ public class ScreenTest {
         tap("תזמונים");capture("schedule-pair-large",640,1220,64);
         fullyVisible(match("\u206616:00\u2069"));fullyVisible(match("\u206617:00\u2069  כיבוי · פעיל"));
         expandSchedule("16:00");capture("schedule-pair-notification-large",640,1220,64);absent("עריכה");
-        assertTrue(((TextView)find(root(),"פרטים")).isShown());
+        assertTrue(match("למה אי אפשר לערוך?").isShown());
+        assertTrue(match("לא ניתן לוודא שהעריכה תשמור על ההתראות של הכיבוי. ערכו ב־Smart Life.").isShown());
+        assertEquals("",prefs().getString("network.audit.v14",""));
+    }
+    @Test public void pairedRowAndDraftExplainActualLegacyBlockWithoutAWrite()throws Exception{
+        RuntimeEnvironment.setQualifiers("he-rIL-w360dp-h720dp-xhdpi");
+        start(false);new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile();
+        String mask="1000001";
+        ScheduleBook.Rule on=new ScheduleBook.Rule("201","BY-123456789ab-ON",mask,ScheduleBook.ISRAEL,java.time.LocalTime.of(16,0),null,true,true);
+        ScheduleBook.Rule off=new ScheduleBook.Rule("202","BY-123456789ab-OFF",mask,ScheduleBook.ISRAEL,java.time.LocalTime.of(20,0),null,false,true);
+        ScheduleBook.Rule second=new ScheduleBook.Rule("301","",mask,ScheduleBook.ISRAEL,java.time.LocalTime.of(16,0),null,true,true);
+        ScheduleBook classic=new ScheduleBook(java.util.Arrays.asList(on,off),false);
+        ScheduleBook.LegacyCheck[] checks={ScheduleBook.LegacyCheck.UNREADABLE,ScheduleBook.LegacyCheck.ACTIVE_START};
+        String[] cases={"read-failure","active-start"};
+        for(int i=0;i<checks.length;i++){
+            ScheduleBook.LegacyCheck check=checks[i];
+            field("scheduleBook").set(a,classic.withLegacy(i==0?null:new ScheduleBook(java.util.Collections.singletonList(second),false)));
+            field("scheduleFetched").setLong(a,SystemClock.elapsedRealtime());
+            field("screen").set(a,"schedules");redraw();
+            String cue=i==0?"לא כל התזמונים נבדקו":"יש תזמון שדורש בדיקה";
+            match("למה אי אפשר לערוך?");tap(cue);assertTrue(match(check.reason).isShown());
+            capture("legacy-"+cases[i],720,1440,64);tap(cue);
+            expandSchedule("16:00");match("עריכה לא זמינה כאן");assertTrue(match(check.offBlocker()).isShown());absent("עריכה");
+            capture("edit-"+cases[i],720,1440,64);
+            tap("תזמון חדש");((boolean[])field("draftDays").get(a))[2]=true;
+            field("draftStart").set(a,java.time.LocalTime.of(11,10));field("draftEnd").set(a,java.time.LocalTime.of(13,40));redraw();
+            tap("בדיקת הטיוטה");
+            AlertDialog blocked=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();assertNotNull(blocked);
+            String reason=((TextView)blocked.findViewById(android.R.id.message)).getText().toString();
+            assertTrue(reason.contains(check.addBlocker()));assertTrue(reason.contains("לא נשלחה בקשה לשנות תזמון."));
+            blocked.getButton(AlertDialog.BUTTON_POSITIVE).performClick();assertFalse(OfflineMode.busy());
+        }
         assertEquals("",prefs().getString("network.audit.v14",""));
     }
     @Test public void migrationPreservesExistingModeIntentAndDefaultsToOfflineForFreshInstall(){

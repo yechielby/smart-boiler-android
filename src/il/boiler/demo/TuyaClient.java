@@ -142,7 +142,8 @@ final class TuyaClient {
                 try{legacy=readLegacy();}catch(Exception e){legacy=null;}
                 legacyReadAt=System.nanoTime();
             }
-            if(panel==null||panel.withLegacy(legacy).legacyMayStart())throw new TimerEditor.Blocked("יש הדלקה ישנה פעילה, או שלא ניתן לבדוק את הרשימה הישנה. לא נשלחה פקודת הדלקה חדשה.");
+            ScheduleBook.LegacyCheck check=panel==null?ScheduleBook.LegacyCheck.UNREADABLE:panel.withLegacy(legacy).legacyCheck();
+            if(check!=ScheduleBook.LegacyCheck.CLEAR)throw new TimerEditor.Blocked(check.addBlocker()+" לא נשלחה בקשת הדלקה חדשה.");
         }
         private void requirePanel() throws Exception {
             schedulingGuard();

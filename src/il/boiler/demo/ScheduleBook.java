@@ -94,12 +94,32 @@ final class ScheduleBook {
             old.name.equals(member.name)&&old.zone.equals(member.zone)&&old.clock.equals(member.clock)&&
             Objects.equals(old.oneDay,member.oneDay)&&Objects.equals(old.mask,member.mask);
     }
-    boolean legacyMayStart(){
-        if(!legacyChecked)return true;
-        if(legacy==null)return false;
-        if(legacy.partial)return true;
-        return legacy.rules.stream().anyMatch(row->!Boolean.FALSE.equals(row.enabled)&&!Boolean.FALSE.equals(row.on));
+    enum LegacyCheck {
+        CLEAR(""),
+        UNREADABLE("לא הצלחנו לקרוא מ־Tuya את רשימת התזמונים הנוספת."),
+        PARTIAL("Tuya החזירה רק חלק מרשימת התזמונים הנוספת."),
+        ACTIVE_START("ברשימת התזמונים הנוספת מופיעה הדלקה פעילה."),
+        UNCERTAIN_START("ברשימת התזמונים הנוספת יש שורה שלא ניתן לשלול שתדליק את הדוד.");
+        final String reason;
+        LegacyCheck(String reason){this.reason=reason;}
+        boolean readIssue(){return this==UNREADABLE||this==PARTIAL;}
+        String addBlocker(){return reason+" לכן אי אפשר לשמור הדלקה חדשה כרגע."+(readIssue()?" אפשר לרענן את הרשימה ולבדוק שוב.":" פרטים במסך התזמונים.");}
+        String offBlocker(){return reason+" לא ניתן לוודא שהכיבוי אינו נחוץ להדלקה אחרת."+(readIssue()?" אפשר לרענן את הרשימה.":" פרטים במסך התזמונים.");}
     }
+    LegacyCheck legacyCheck(){
+        if(!legacyChecked)return LegacyCheck.UNREADABLE;
+        if(legacy==null)return LegacyCheck.CLEAR;
+        if(legacy.partial)return LegacyCheck.PARTIAL;
+        boolean uncertain=false;
+        for(Rule row:legacy.rules){
+            if(Boolean.FALSE.equals(row.enabled)||Boolean.FALSE.equals(row.on))continue;
+            if(Boolean.TRUE.equals(row.on)&&Boolean.TRUE.equals(row.enabled))return LegacyCheck.ACTIVE_START;
+            uncertain=true;
+        }
+        return uncertain?LegacyCheck.UNCERTAIN_START:LegacyCheck.CLEAR;
+    }
+    boolean legacyMayStart(){return legacyCheck()!=LegacyCheck.CLEAR;}
+
     static final String PANEL_CATEGORY="scheduleCategory";
     static ScheduleBook parsePanel(JSONObject response)throws IOException{
         JSONArray categories=response.optJSONArray("result");if(categories==null)throw new IOException("Invalid panel timer list");
