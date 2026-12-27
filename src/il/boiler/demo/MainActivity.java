@@ -217,7 +217,7 @@ public final class MainActivity extends UiActivity {
         shutdownCaution.setContentDescription("כיבוי לא מובטח. פרטי אזהרת הכיבוי");
         body.addView(shutdownCaution,new LinearLayout.LayoutParams(-1,-2));
         gap(body,5);
-        LinearLayout actionArea=col();if(compact)body.addView(actionArea);
+        LinearLayout actionArea=col();
         buildHomeActions(actionArea);
         LinearLayout card=box(WHITE,LINE,compact?6:10);body.addView(card);
         FrameLayout titleZone=new FrameLayout(this);card.addView(titleZone,new LinearLayout.LayoutParams(-1,-2));
@@ -250,7 +250,12 @@ public final class MainActivity extends UiActivity {
         }
         durationButton=button("הזנה מדויקת",13,WHITE,GREEN,0,44,this::chooseExactDuration);durationPanel.addView(durationButton,new LinearLayout.LayoutParams(-1,-2));
         cloudTimerLabel=label("",12,MUTED,false,true);card.addView(cloudTimerLabel);
-        if(!compact){gap(body,5);body.addView(actionArea);}
+        // The buttons always follow the dial. Where they could fall below the fold, they stay pinned under the scrolling page.
+        boolean pinned=width<350||cfg.screenHeightDp<(cfg.fontScale>1.35f?800:680);
+        if(pinned){
+            actionArea.setPadding(d(14),d(5),d(14),0);
+            ((LinearLayout)pageScroll.getParent()).addView(actionArea,new LinearLayout.LayoutParams(-1,-2));
+        }else{gap(body,5);body.addView(actionArea);}
         if(!demoMode()&&configured&&!controlReady)body.addView(label("לחצני השליטה זמינים רק למתג שהותאם לאפליקציה.",14,MUTED,false,true));
         if(!demoMode()&&!configured){gap(body,4);addButton(body,"הגדרות חיבור",WHITE,GREEN,LINE,48,()->go("cloudKeys"));}
         gap(body,5);
