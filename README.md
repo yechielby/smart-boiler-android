@@ -1,4 +1,4 @@
-# הדוד שלי · 0.35
+# הדוד שלי · 0.36
 
 [מדריך מהיר בעברית](GUIDE.he.md)
 
@@ -47,7 +47,7 @@
 
 ## התקנה ובדיקה ראשונה
 
-- אם קובץ ההתקנה של 0.35 חתום באותו מפתח כמו הגרסה שמותקנת אצלכם, אפשר לעדכן בלי להסיר דבר. אם החתימה שונה, ודאו שיש לכם גישה ל־Access ID, ל־Access Secret ול־Device ID לפני הסרתה. הסרה מוחקת פרטים מקומיים, אבל לא תזמונים שכבר נשמרו ב־Tuya. אל תשלחו את ה־Access Secret בהודעה.
+- אם קובץ ההתקנה של 0.36 חתום באותו מפתח כמו הגרסה שמותקנת אצלכם, אפשר לעדכן בלי להסיר דבר. אם החתימה שונה, ודאו שיש לכם גישה ל־Access ID, ל־Access Secret ול־Device ID לפני הסרתה. הסרה מוחקת פרטים מקומיים, אבל לא תזמונים שכבר נשמרו ב־Tuya. אל תשלחו את ה־Access Secret בהודעה.
 - בהתקנה חדשה האפליקציה נפתחת במצב הדגמה. אחרי הזנת הפרטים כבו את ההדגמה, רעננו את מצב המתג והשוו אותו למתג הפיזי. פתחו גם את רשימת התזמונים ובדקו שאין פקודות לא צפויות.
 - הדליקו מהמסך הראשי לכמה דקות, הישארו ליד המתג, וודאו שהוא נכבה בסוף הספירה. לאחר מכן נסו תזמון חד־פעמי של 5 דקות, לפחות 10 דקות מראש, והישארו ליד המתג גם בהדלקה וגם בכיבוי. אם הכיבוי לא התרחש, כבו במתג הפיזי ואל תסתמכו על תזמונים. אל תבדקו בכוונה תקלת אינטרנט על דוד מחובר.
 
@@ -70,7 +70,7 @@
 
 **Install.** This repository contains source only. An APK with the same signing certificate as the installed version can update it in place. A signing mismatch requires removing the old app first; confirm you can enter the connection details again. Uninstalling clears phone data, not the schedules on Tuya. Never send the secret in chat.
 
-**Home.** The gear at the upper left opens Settings. Schedules is below the controls on Home. In the compact layout, Start or the active countdown adjustments and Turn off now sit above the dial. Short screens and large text may still need scrolling for presets or Schedules. A brief cooldown notice leaves the controls in place. When the switch is reported ON or its state is unknown, tap the visible shutdown warning for details. Refresh is labeled next to the status. A stale report leaves the state unknown; the last report and refresh times stay distinct.
+**Home.** The gear at the upper left opens Settings. Schedules is below the controls on Home. Start or the active countdown adjustments and Turn off now always sit below the dial. On short or narrow screens they stay pinned at the bottom while the page scrolls, so the dial, presets or Schedules may need scrolling. A brief cooldown notice leaves the controls in place. When the switch is reported ON or its state is unknown, tap the visible shutdown warning for details. Refresh is labeled next to the status. A stale report leaves the state unknown; the last report and refresh times stay distinct.
 
 **Choose a duration.** The picker starts at 0 with no fill, meaning no selection, not OFF. A green arc fills clockwise to the selected duration. At 120 minutes or above the ring is full, with exact minutes and an over-range label when needed. The dial is symmetric, with 0 at twelve o'clock, 30 at three, 60 at six, and 90 at nine. At the shared top position, the main value, selected preset, and Start text distinguish 120 from 0; dragging across the top never jumps to the opposite endpoint. Drag or tap the track in five-minute steps, or use the presets. Exact entry or tapping the center still accepts 1 to 1,440 minutes. Selection never sends a command. Press Start separately; live durations above 120 minutes require confirmation. An active countdown uses the same dial, a non-draggable orange dot and the existing five-minute adjustment actions. The estimated countdown ending does not confirm OFF.
 

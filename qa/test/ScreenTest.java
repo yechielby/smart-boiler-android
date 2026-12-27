@@ -74,6 +74,28 @@ public class ScreenTest {
     private boolean descendant(View child,View expectedParent){
         android.view.ViewParent p=child.getParent();while(p!=null){if(p==expectedParent)return true;p=p.getParent();}return false;
     }
+    private void assertBelowDial()throws Exception{
+        Rect off=fullyVisible(match("כבה עכשיו")),dial=new Rect();
+        View card=(View)((View)field("durationPanel").get(a)).getParent();
+        if(card.getGlobalVisibleRect(dial)){assertTrue(off.top>=dial.bottom);}
+    }
+    @Test public void buttonsFollowTheDialOnTallPhoneWithLargeText()throws Exception{
+        RuntimeEnvironment.setQualifiers("he-rIL-w384dp-h780dp-xhdpi");RuntimeEnvironment.setFontScale(1.3f);
+        start(false);assertTrue(new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile());
+        field("controlReady").setBoolean(a,true);synthetic(false,3_600_000,0);tap("60");capture("tall-large-selection",768,1560,0);
+        ScrollView scroller=(ScrollView)field("pageScroll").get(a);
+        assertBelowDial();assertTrue(descendant(match("כבה עכשיו"),scroller));fullyVisible(match("הזנה מדויקת"));
+        assertTrue(fullyVisible(match("תזמונים")).top>=fullyVisible(match("כבה עכשיו")).bottom);
+        synthetic(true,1000,25*60_000L);capture("tall-large-running",768,1560,0);assertBelowDial();fullyVisible(match("+"));
+    }
+    @Test public void buttonsFollowTheDialAtRegularTextSize()throws Exception{
+        start(true);tap("60");capture("regular-selection",720,1600,0);
+        assertBelowDial();assertTrue(descendant(match("כבה עכשיו"),(View)field("pageScroll").get(a)));
+    }
+    @Test public void leavingHomeRemovesThePinnedButtons()throws Exception{
+        RuntimeEnvironment.setQualifiers("he-rIL-w320dp-h610dp-xhdpi");
+        start(true);match("כבה עכשיו");assertTrue(named("הגדרות").performClick());absent("כבה עכשיו");
+    }
     @Test public void compactControlsStayVisibleAndSchedulesFollowTheContents()throws Exception{
         RuntimeEnvironment.setQualifiers("he-rIL-w320dp-h610dp-xhdpi");
         start(false);assertTrue(new File(a.getNoBackupFilesDir(),"tuya-project-v1.bin").createNewFile());
@@ -87,7 +109,7 @@ public class ScreenTest {
         assertTrue(fullyVisible(header.getChildAt(1)).left>fullyVisible(gear).left);
         fullyVisible(match(caution));fullyVisible(match("הדלק ל־60 דקות"));fullyVisible(off);assertTrue(off.isLongClickable());
         fullyVisible(match("לחיצה ארוכה: כיבוי בלי להמתין."));
-        assertTrue(schedules.getTop()>((View)field("startButton").get(a)).getTop());
+        assertBelowDial();assertFalse(descendant(off,scroller));assertFalse(descendant((View)field("startButton").get(a),scroller));
         scroller.fullScroll(View.FOCUS_DOWN);at(0);fullyVisible(schedules);capture("small-unknown-scrolled",640,1220,64);
         synthetic(false,1000,0);capture("small-confirmed-off",640,1220,64);assertFalse(match(caution).isShown());
         synthetic(true,1000,25*60_000L);capture("small-running",640,1220,64);
